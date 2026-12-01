@@ -322,17 +322,13 @@ async function postHandoverCheck({ token, chatId, threadId, branch, text, replyT
   if (!head || head.countType !== "Opening") return { status: "skipped" };
   const out = await readerRows(branch, { type: "Closing", excludeRef: head.reference, beforeAt: head.submittedAt });
   if (!out || out.ok !== true || !out.last || !Array.isArray(out.rows)) return { status: "no-closing" };
-  const diffs = compareWithClosing(rows.map(r => ({ key: r.syncKey.slice(r.syncKey.indexOf(":") + 1), category: r.category, currency: r.currency, fund: r.fundAccount, amount: r.amount, qty: r.quantityUnits })), out.rows);
+  const H = require("./handover");
+  // transactions and drawer cash moves posted BETWEEN the last closing and this opening are part of what the opening should hold
+  const moved = await H.movesBetween(branch, out.last.submittedAt, head.submittedAt).catch(() => ({}));
+  const diffs = compareWithClosing(rows.map(r => ({ key: r.syncKey.slice(r.syncKey.indexOf(":") + 1), category: r.category, currency: r.currency, fund: r.fundAccount, amount: r.amount, qty: r.quantityUnits })), out.rows, moved);
   if (!diffs.length) return { status: "matched" };
-  const site = process.env.URL || "https://psulit-cashcount.netlify.app";
-  const link = `${site}/?recount=${encodeURIComponent(head.reference)}&branch=${encodeURIComponent(branch)}`;
-  const msg = [`⚠️ HANDOVER MISMATCH — ${branch.toUpperCase()}`,
-    `Closed by ${out.last.teller || "?"} (${out.last.submittedAt || "?"}) → Opened by ${head.teller || "?"} (${head.submittedAt || ""})`,
-    `The opening count does not match the last closing:`, ...diffs.map(d => d.line), ``, `${head.teller || "Teller"}, please recount ONLY these now: tap the button below.`].join("\n");
-  const res = await tgSend(token, { chat_id: chatId, message_thread_id: Number(threadId), text: msg.slice(0, 4000),
-    reply_markup: { inline_keyboard: [[{ text: "🔁 Tap here to recount", url: link }]] },
-    ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) });
-  return { status: res.ok ? "posted" : "telegram-failed", items: diffs.length };
+  const sent = await H.sendHandoverAlert({ token, chatId, threadId, branch, teller: head.teller, ref: head.reference, closedBy: out.last.teller, closedAt: out.last.submittedAt, openedAt: head.submittedAt, diffs, moved, replyTo, internal: true });
+  return { status: sent.topic ? "posted" : "telegram-failed", items: diffs.length, dm: sent.dm, internal: sent.internal };
 }
 
 const CHECKED = new Set(["Forex Cash", "Fund Balance", "Wallet Balance", "Scratch Physical Inventory"]);
@@ -340,17 +336,22 @@ const numOrNull = v => { const s = String(v === undefined || v === null ? "" : v
 const fmtVal = (v, cur, qty) => qty ? `${v} pcs` : (!cur || cur === "PHP") ? "₱" + v.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : `${v.toLocaleString("en-PH", { maximumFractionDigits: 2 })} ${cur}`;
 const labelFor = r => r.category === "Forex Cash" ? r.currency : r.category === "Scratch Physical Inventory" ? `${r.fund} cards` : `${r.fund}${r.currency && r.currency !== "PHP" ? " " + r.currency : ""}`;
 // mine / closing: [{ key, category, currency, fund, amount, qty }]. Returns the lines that differ (with both amounts, for the Telegram message only).
-function compareWithClosing(mine, closing) {
+// moved (optional): { USD: +1740, PHP: -67035.10 } posted between the closing and this count (Forex Cash only).
+function compareWithClosing(mine, closing, moved) {
   const prevByKey = new Map((closing || []).filter(r => CHECKED.has(r.category)).map(r => [r.key, r]));
   const out = [];
   for (const row of (mine || []).filter(r => CHECKED.has(r.category))) {
     const prev = prevByKey.get(row.key);
     if (!prev) continue;
     const qty = row.category === "Scratch Physical Inventory";
-    const a = numOrNull(qty ? prev.qty : prev.amount), b = numOrNull(qty ? row.qty : row.amount);
-    if (a === null || b === null || Math.abs(a - b) <= 0.005) continue;
+    const closed = numOrNull(qty ? prev.qty : prev.amount), b = numOrNull(qty ? row.qty : row.amount);
+    if (closed === null || b === null) continue;
+    const mv = row.category === "Forex Cash" && moved ? Math.round((Number(moved[String(row.currency || "").toUpperCase()]) || 0) * 100) / 100 : 0;
+    const a = Math.round((closed + mv) * 100) / 100;           // what the opening should hold
+    if (Math.abs(a - b) <= 0.005) continue;
     const d = Math.round((b - a) * 100) / 100;
-    out.push({ key: row.key, label: labelFor(row), line: `• ${labelFor(row)}: ${fmtVal(a, row.currency, qty)} → ${fmtVal(b, row.currency, qty)} (${d > 0 ? "+" : "−"}${fmtVal(Math.abs(d), row.currency, qty)})` });
+    out.push({ key: row.key, label: labelFor(row), currency: row.currency || "", qty, closing: closed, moved: mv, expected: a, counted: b, diff: d,
+      line: `• ${labelFor(row)}: should be ${fmtVal(a, row.currency, qty)}, counted ${fmtVal(b, row.currency, qty)} (${d > 0 ? "+" : "−"}${fmtVal(Math.abs(d), row.currency, qty)})` });
   }
   return out;
 }

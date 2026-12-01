@@ -27,9 +27,10 @@ async function load(branch, ref, teller) {
   if (orig.rows.some(r => /^RECOUNT-/i.test(String(r.key || "")))) return { error: "This Opening was already recounted. No second recount." };
   const closing = await L.readerRows(branch, { type: "Closing", excludeRef: ref, beforeAt: orig.last.submittedAt });
   if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return { error: "The last Closing could not be read. Please try again in a minute." };
-  const diffs = L.compareWithClosing(orig.rows, closing.rows);
+  const moved = await require("./handover").movesBetween(branch, closing.last.submittedAt, orig.last.submittedAt).catch(() => ({}));
+  const diffs = L.compareWithClosing(orig.rows, closing.rows, moved);
   const items = diffs.map(d => { const r = orig.rows.find(x => x.key === d.key) || {}; return { key: d.key, label: d.label, category: r.category, currency: r.currency, fund: r.fund }; });
-  return { orig, closing, items };
+  return { orig, closing, items, moved };
 }
 
 exports.handler = async (event) => {
@@ -70,7 +71,7 @@ exports.handler = async (event) => {
     const sync = await L.syncRows(branch, sheetRows);
     if (sync.status !== "synced") return json(200, { ok: false, error: "The recount could not be saved to the live sheet. Please try again." });
 
-    const still = L.compareWithClosing(mine, st.closing.rows);
+    const still = L.compareWithClosing(mine, st.closing.rows, st.moved);
     const token = process.env.TELEGRAM_BOT_TOKEN;
     const chatId = branch === "Alphaland" ? process.env.ALPHALAND_TELEGRAM_CHAT_ID : process.env.SOLAIRE_TELEGRAM_CHAT_ID;
     const threadId = branch === "Alphaland" ? process.env.ALPHALAND_CASH_COUNT_TOPIC_ID : process.env.SOLAIRE_CASH_COUNT_TOPIC_ID;

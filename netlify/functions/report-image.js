@@ -394,4 +394,4 @@ async function sendCashCountPhoto({ token, chatId, threadId, message }) {
   if (!result.ok) throw new Error(result.description || "Telegram rejected the report image.");
   return result.result && result.result.message_id;
 }
-module.exports = { parseReport, renderCashCountPng, buildCaption, sendCashCountPhoto };
+module.exports = { parseReport, renderCashCountPng, buildCaption, sendCashCountPhoto, flagSvg };

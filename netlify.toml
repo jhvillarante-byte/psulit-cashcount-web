@@ -97,3 +97,7 @@
   to = "/.netlify/functions/recount"
   status = 200
   force = true
+
+# Handover mismatch reminders: every 5 minutes until the opening teller recounts
+[functions."handover-remind"]
+  schedule = "*/5 * * * *"
