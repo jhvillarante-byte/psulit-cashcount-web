@@ -110,15 +110,37 @@ function sameTeller(a, b) {
   const fx = x.split(/\s+/)[0], fy = y.split(/\s+/)[0];
   return fx === y || fy === x || (fx === fy && (x.split(/\s+/).length === 1 || y.split(/\s+/).length === 1));
 }
-function tellerHandle(name) {
+// Each teller's Telegram ID comes from the PAYROLL app (the "Telegram Chat ID" used for payslips), read from its database
+// with PAYROLL_SUPABASE_URL + PAYROLL_SUPABASE_SERVICE_ROLE_KEY. TELLER_TELEGRAM (optional) adds or overrides names.
+let payrollIds = null;
+async function payrollTellers() {
+  if (payrollIds) return payrollIds;
+  payrollIds = [];
+  const url = String(process.env.PAYROLL_SUPABASE_URL || "").replace(/\/$/, ""), key = process.env.PAYROLL_SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return payrollIds;
+  try {
+    const r = await fetch(`${url}/rest/v1/app_kv?key=eq.employees&select=value,updated_at&order=updated_at.desc&limit=1`,
+      { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000) });
+    const rows = await r.json();
+    let list = rows && rows[0] && rows[0].value;
+    if (typeof list === "string") list = JSON.parse(list);
+    for (const e of Array.isArray(list) ? list : []) {
+      const id = String(e && e.telegramId || "").trim();
+      if (e && e.name && /^-?\d{5,}$/.test(id)) payrollIds.push({ name: String(e.name), handle: id });
+    }
+  } catch (e) { console.log("payroll telegram ids could not be read:", e && e.message); }
+  return payrollIds;
+}
+async function tellerHandle(name) {
   for (const part of String(process.env.TELLER_TELEGRAM || "").split(/[,;\n]/)) {
     const m = part.match(/^\s*([^=]+?)\s*=\s*(@?[A-Za-z0-9_]{3,64})\s*$/);
     if (m && sameTeller(m[1], name)) return m[2];
   }
-  return "";
+  const p = (await payrollTellers()).find(x => sameTeller(x.name, name));
+  return p ? p.handle : "";
 }
-function tagHtml(name) {
-  const h = tellerHandle(name);
+async function tagHtml(name) {
+  const h = await tellerHandle(name);
   if (/^\d+$/.test(h)) return `<a href="tg://user?id=${h}">${escHtml(name)}</a>`;
   if (h) return escHtml(h.startsWith("@") ? h : "@" + h);
   return `<b>${escHtml(name || "Teller")}</b>`;
@@ -210,21 +232,25 @@ async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref,
   const link = recountLink(branch, ref);
   const markup = { inline_keyboard: [[{ text: "✍️ Answer here (recount)", url: link }]] };
   const caption = [`${reminder ? `⏰ <b>Reminder (${reminder.minutes} min)</b> — ` : "⚠️ "}<b>Handover mismatch — ${escHtml(branch)}</b>`,
-    `${tagHtml(teller)}, your opening count does not match the last closing. Please recount the items in the image.`,
+    `${await tagHtml(teller)}, your opening count does not match the last closing. Please recount the items in the image.`,
     ...(reminder ? ["This reminder repeats every 5 minutes until you recount."] : []),
     `👉 <a href="${escHtml(link)}">Answer here</a>`].join("\n").slice(0, 1000);
   let png = null;
   try { png = renderPng({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder }); } catch (_) { png = null; }
   const textBody = [caption, "", ...diffs.map(d => escHtml(d.line))].join("\n").slice(0, 4000);
-  const deliver = async (target, reply) => png
-    ? (await sendPhoto(token, { ...target, caption, parse_mode: "HTML", reply_markup: markup, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) }, png))
-      || sendText(token, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } })
-    : sendText(token, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true },
+  const deliver = async (target, reply, tk = token) => png
+    ? (await sendPhoto(tk, { ...target, caption, parse_mode: "HTML", reply_markup: markup, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) }, png))
+      || sendText(tk, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } })
+    : sendText(tk, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true },
         ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) });
   const result = { topic: false, dm: "no Telegram ID set", internal: "not set" };
   if (!reminder && chatId && threadId) result.topic = await deliver({ chat_id: chatId, message_thread_id: threadId }, replyTo);   // reminders: not the Cash Count topic
-  const h = tellerHandle(teller);
-  if (/^\d+$/.test(h)) result.dm = (await deliver({ chat_id: h })) ? "sent" : "failed (the teller must press Start on the bot once)";
+  const h = await tellerHandle(teller);
+  // private message: through the payroll bot when set (the tellers already receive payslips from it), else the Cash Count bot
+  if (/^\d+$/.test(h)) {
+    const dmToken = process.env.PAYROLL_TELEGRAM_BOT_TOKEN || token;
+    result.dm = (await deliver({ chat_id: h }, null, dmToken)) || (dmToken !== token && await deliver({ chat_id: h })) ? "sent" : "failed (the teller must press Start on the bot once)";
+  }
   const it = (internal || reminder) ? await internalTarget(token) : null;   // reminders go to PSulit Internal (tagged) + private message
   if (it) result.internal = (await deliver(it)) ? "sent" : "failed (is the bot in the Internal group?)";
   return result;
