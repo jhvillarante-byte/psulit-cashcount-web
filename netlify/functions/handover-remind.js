@@ -1,5 +1,5 @@
 // Every 5 minutes: if a branch's latest OPENING still does not match the last closing (after the transactions posted
-// between the two counts) and the teller has not recounted yet, remind them again by PRIVATE MESSAGE only (not the group). Stops as soon as the recount is done, a newer Closing is posted, or 12 hours have passed.
+// between the two counts) and the teller has not recounted yet, remind them again in PSulit Internal (tagged) and by private message (not the Cash Count topic). Stops as soon as the recount is done, a newer Closing is posted, or 12 hours have passed.
 // Scheduled in netlify.toml. Read only; never changes the sheet.
 const L = require("./send-report-live");
 const H = require("./handover");

@@ -222,10 +222,10 @@ async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref,
     : sendText(token, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true },
         ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) });
   const result = { topic: false, dm: "no Telegram ID set", internal: "not set" };
-  if (!reminder && chatId && threadId) result.topic = await deliver({ chat_id: chatId, message_thread_id: threadId }, replyTo);   // reminders: private message only
+  if (!reminder && chatId && threadId) result.topic = await deliver({ chat_id: chatId, message_thread_id: threadId }, replyTo);   // reminders: not the Cash Count topic
   const h = tellerHandle(teller);
   if (/^\d+$/.test(h)) result.dm = (await deliver({ chat_id: h })) ? "sent" : "failed (the teller must press Start on the bot once)";
-  const it = internal ? await internalTarget(token) : null;
+  const it = (internal || reminder) ? await internalTarget(token) : null;   // reminders go to PSulit Internal (tagged) + private message
   if (it) result.internal = (await deliver(it)) ? "sent" : "failed (is the bot in the Internal group?)";
   return result;
 }
