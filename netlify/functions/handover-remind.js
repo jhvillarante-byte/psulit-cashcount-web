@@ -21,6 +21,7 @@ async function checkBranch(branch, token) {
   if (lastClose && lastClose.last && H.stamp(lastClose.last.submittedAt) > openAt) return "closed since";
   const closing = await L.readerRows(branch, { type: "Closing", excludeRef: ref, beforeAt: open.last.submittedAt });
   if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return "no closing";
+  if (!H.isNightToMorning(open.last.shift, closing.last.shift)) return "not night closing to morning opening";
   const moved = await H.movesBetween(branch, closing.last.submittedAt, open.last.submittedAt);
   const diffs = L.compareWithClosing(open.rows, closing.rows, moved);
   if (!diffs.length) return "matched";
