@@ -112,6 +112,13 @@ function sameTeller(a, b) {
 }
 // Each teller's Telegram ID comes from the PAYROLL app (the "Telegram Chat ID" used for payslips), read from its database
 // with PAYROLL_SUPABASE_URL + PAYROLL_SUPABASE_SERVICE_ROLE_KEY. TELLER_TELEGRAM (optional) adds or overrides names.
+const DEFAULT_TELLER_IDS = [
+  { names: ["Irene Maligat", "Irene"], id: "5582524994" },
+  { names: ["Angelica Besid", "Gheka", "Ghelka", "Angelica"], id: "329576744" },
+  { names: ["Cristina Mirang", "Tina"], id: "6016568327" },
+  { names: ["Joan Legaspi", "Joan"], id: "6274133553" },
+  { names: ["Jazelle Espiritu", "Jazelle"], id: "6196732232" },
+];
 let payrollIds = null;
 async function payrollTellers() {
   if (payrollIds) return payrollIds;
@@ -137,7 +144,9 @@ async function tellerHandle(name) {
     if (m && sameTeller(m[1], name)) return m[2];
   }
   const p = (await payrollTellers()).find(x => sameTeller(x.name, name));
-  return p ? p.handle : "";
+  if (p) return p.handle;
+  const d = DEFAULT_TELLER_IDS.find(x => x.names.some(n => sameTeller(n, name)));   // built-in list (given by Ms. Jen)
+  return d ? d.id : "";
 }
 async function tagHtml(name) {
   const h = await tellerHandle(name);
