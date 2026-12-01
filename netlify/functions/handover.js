@@ -236,7 +236,7 @@ async function sendPhoto(token, fields, png) {
 async function sendText(token, payload) {
   try { const r = await L().tgSend(token, payload); const d = await r.json().catch(() => ({})); return !!(r.ok && d.ok); } catch (_) { return false; }
 }
-// One alert: the Cash Count topic (teller tagged), the teller's private chat, and (internal: true) the Internal group.
+// One alert: the Cash Count topic (teller tagged, first alert only) and the PSulit Internal group (teller tagged). No private messages.
 async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref, closedBy, closedAt, openedAt, diffs, moved, replyTo, internal, reminder }) {
   const link = recountLink(branch, ref);
   const markup = { inline_keyboard: [[{ text: "✍️ Answer here (recount)", url: link }]] };
@@ -252,15 +252,9 @@ async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref,
       || sendText(tk, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } })
     : sendText(tk, { ...target, text: textBody, parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true },
         ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) });
-  const result = { topic: false, dm: "no Telegram ID set", internal: "not set" };
+  const result = { topic: false, internal: "not set" };
   if (!reminder && chatId && threadId) result.topic = await deliver({ chat_id: chatId, message_thread_id: threadId }, replyTo);   // reminders: not the Cash Count topic
-  const h = await tellerHandle(teller);
-  // private message: through the payroll bot when set (the tellers already receive payslips from it), else the Cash Count bot
-  if (/^\d+$/.test(h)) {
-    const dmToken = process.env.PAYROLL_TELEGRAM_BOT_TOKEN || token;
-    result.dm = (await deliver({ chat_id: h }, null, dmToken)) || (dmToken !== token && await deliver({ chat_id: h })) ? "sent" : "failed (the teller must press Start on the bot once)";
-  }
-  const it = (internal || reminder) ? await internalTarget(token) : null;   // reminders go to PSulit Internal (tagged) + private message
+  const it = (internal || reminder) ? await internalTarget(token) : null;   // reminders go to PSulit Internal (teller tagged); no private messages
   if (it) result.internal = (await deliver(it)) ? "sent" : "failed (is the bot in the Internal group?)";
   return result;
 }
