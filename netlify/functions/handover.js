@@ -269,11 +269,8 @@ function calDay(stampText) {
   return iso ? Number(iso[1]) * 10000 + Number(iso[2]) * 100 + Number(iso[3]) : null;
 }
 function isNightToMorning(openingShift, closingShift, closedAt, openedAt) {
-  if (!/morning/i.test(String(openingShift || ""))) return false;
-  const c = String(closingShift || "").trim();
-  if (!c || /night/i.test(c)) return true;
-  const a = calDay(closedAt), b = calDay(openedAt);
-  return a !== null && b !== null && a < b;   // closed on an earlier day (e.g. Alphaland 8 PM closing -> next morning)
+  // Every MORNING opening (both branches) is checked against the branch's last closing, whatever that closing's shift.
+  return /morning/i.test(String(openingShift || ""));
 }
 
 module.exports = { isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
