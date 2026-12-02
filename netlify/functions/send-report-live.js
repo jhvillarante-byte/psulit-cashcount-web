@@ -323,7 +323,7 @@ async function postHandoverCheck({ token, chatId, threadId, branch, text, replyT
   const out = await readerRows(branch, { type: "Closing", excludeRef: head.reference, beforeAt: head.submittedAt });
   if (!out || out.ok !== true || !out.last || !Array.isArray(out.rows)) return { status: "no-closing" };
   const H = require("./handover");
-  if (!H.isNightToMorning(head.shift, out.last.shift)) return { status: "skipped (not night closing to morning opening)" };
+  if (!H.isNightToMorning(head.shift, out.last.shift, out.last.submittedAt, head.submittedAt)) return { status: "skipped (not night closing to morning opening)" };
   // transactions and drawer cash moves posted BETWEEN the last closing and this opening are part of what the opening should hold
   const moved = await H.movesBetween(branch, out.last.submittedAt, head.submittedAt).catch(() => ({}));
   const diffs = compareWithClosing(rows.map(r => ({ key: r.syncKey.slice(r.syncKey.indexOf(":") + 1), category: r.category, currency: r.currency, fund: r.fundAccount, amount: r.amount, qty: r.quantityUnits })), out.rows, moved);

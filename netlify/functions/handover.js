@@ -259,11 +259,21 @@ async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref,
   return result;
 }
 
-// Only the NIGHT closing -> MORNING opening is checked (not the shift changes during the day).
-function isNightToMorning(openingShift, closingShift) {
+// Only the overnight handover is checked: the last closing of the previous day -> the MORNING opening
+// (not the shift changes during the day). Solaire: Night closing (posted after midnight) -> Morning opening.
+// Alphaland has one shift, so its closing is labelled "Morning" but is posted the evening before.
+function calDay(stampText) {
+  const m = String(stampText || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return Number(m[3]) * 10000 + Number(m[1]) * 100 + Number(m[2]);
+  const iso = String(stampText || "").match(/(\d{4})-(\d{2})-(\d{2})/);
+  return iso ? Number(iso[1]) * 10000 + Number(iso[2]) * 100 + Number(iso[3]) : null;
+}
+function isNightToMorning(openingShift, closingShift, closedAt, openedAt) {
   if (!/morning/i.test(String(openingShift || ""))) return false;
   const c = String(closingShift || "").trim();
-  return !c || /night/i.test(c);
+  if (!c || /night/i.test(c)) return true;
+  const a = calDay(closedAt), b = calDay(openedAt);
+  return a !== null && b !== null && a < b;   // closed on an earlier day (e.g. Alphaland 8 PM closing -> next morning)
 }
 
 module.exports = { isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
