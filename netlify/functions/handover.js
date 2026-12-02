@@ -224,11 +224,63 @@ function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, move
   s += `<text x="${W / 2}" y="${y + 44}" text-anchor="middle" font-size="25" fill="${P.label}">Tap “Answer here” under this image.</text>`;
   return s + `</svg>`;
 }
-function renderPng(data) {
+function renderPng(data, svgText) {
   const { Resvg } = require("@resvg/resvg-js");
   const dir = path.resolve(__dirname, "../../node_modules/dejavu-fonts-ttf/ttf");
   const fontFiles = ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf"].map(f => path.join(dir, f)).filter(f => fs.existsSync(f));
-  return Buffer.from(new Resvg(handoverSvg(data), { fitTo: { mode: "width", value: 1000 }, font: { fontFiles, defaultFontFamily: "DejaVu Sans", loadSystemFonts: false } }).render().asPng());
+  return Buffer.from(new Resvg(svgText || handoverSvg(data), { fitTo: { mode: "width", value: 1000 }, font: { fontFiles, defaultFontFamily: "DejaVu Sans", loadSystemFonts: false } }).render().asPng());
+}
+
+// Image for the RECOUNT result: the recounted figures, then either "Handover OK" or what still differs.
+// items: [{ label, currency, qty, value }]; still: diffs from compareWithClosing (may be empty).
+function recountSvg({ branch, teller, ref, recountedAt, closedBy, items, still, theme }) {
+  const P = THEMES[theme || process.env.HANDOVER_THEME || "paper"] || THEMES.paper;
+  const ok = !still.length, W = 1000, M = 40, lineH = 54, rowH = 132;
+  const H = 300 + items.length * lineH + 40 + (ok ? 160 : 70 + still.length * rowH + 160);
+  const hc = ok ? "#2E6B47" : P.headR;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans">`;
+  s += `<rect width="${W}" height="${H}" fill="${P.bg}"/>`;
+  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="${H - 2 * M}" rx="28" fill="${P.card}" stroke="${P.border}" stroke-width="2"/>`;
+  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="150" rx="28" fill="${hc}"/><rect x="${M}" y="${M + 120}" width="${W - 2 * M}" height="30" fill="${hc}"/>`;
+  s += `<text x="${M + 34}" y="${M + 50}" font-size="24" font-weight="700" letter-spacing="3" fill="${ok ? "#CDEBD7" : P.kicker}">OPENING RECOUNT · ${escXml(branch.toUpperCase())}</text>`;
+  s += `<text x="${M + 34}" y="${M + 112}" font-size="50" font-weight="700" fill="${P.title}">${ok ? "✓ HANDOVER OK" : "⚠ STILL NOT MATCHING"}</text>`;
+  let y = M + 205;
+  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="${P.label}">Recounted by <tspan font-weight="700" fill="${P.strong}">${escXml(teller || "?")}</tspan> · ${escXml(recountedAt || "")}</text>`;
+  y += 40;
+  s += `<text x="${M + 34}" y="${y}" font-size="22" fill="${P.label}">Ref ${escXml(ref || "")}</text>`;
+  y += 30;
+  s += `<rect x="${M + 24}" y="${y}" width="${W - 2 * M - 48}" height="${items.length * lineH + 30}" rx="18" fill="${P.rowBg}"/>`;
+  y += 15;
+  for (const it of items) {
+    y += lineH;
+    s += `<text x="${M + 48}" y="${y - 16}" font-size="30" font-weight="700" fill="${P.item}">${escXml(it.label)}</text>`;
+    s += `<text x="${W - M - 48}" y="${y - 16}" text-anchor="end" font-size="30" font-weight="700" fill="${P.strong}">${escXml(fmt(it.value, it.currency, it.qty))}</text>`;
+  }
+  y += 55;
+  if (ok) {
+    s += `<text x="${W / 2}" y="${y + 20}" text-anchor="middle" font-size="30" font-weight="700" fill="${P.over}">The recount matches the last closing. Thank you!</text>`;
+  } else {
+    s += `<text x="${M + 34}" y="${y}" font-size="28" font-weight="700" fill="${P.short}">Still different from the last closing:</text>`;
+    y += 26;
+    for (const d of still) {
+      const short = d.diff < 0, col = short ? P.short : P.over;
+      s += `<rect x="${M + 24}" y="${y}" width="${W - 2 * M - 48}" height="${rowH - 16}" rx="18" fill="${P.rowBg}"/>`;
+      s += `<text x="${M + 48}" y="${y + 46}" font-size="34" font-weight="700" fill="${P.item}">${escXml(d.label === "PHP" ? "PHP (peso cash)" : d.label)}</text>`;
+      s += `<text x="${W - M - 48}" y="${y + 48}" text-anchor="end" font-size="36" font-weight="700" fill="${col}">${short ? "SHORT" : "OVER"} ${escXml(fmt(d.diff, d.currency, d.qty))}</text>`;
+      s += `<text x="${M + 48}" y="${y + 92}" font-size="25" fill="${P.label}">Should be <tspan fill="${P.strong}" font-weight="700">${escXml(fmt(d.expected, d.currency, d.qty))}</tspan>   ·   Recounted <tspan fill="${P.strong}" font-weight="700">${escXml(fmt(d.counted, d.currency, d.qty))}</tspan></text>`;
+      y += rowH;
+    }
+    y += 34;
+    s += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="28" font-weight="700" fill="${P.call}">${escXml(closedBy || "Closing teller")} (closing) and ${escXml(teller || "opening teller")} (opening):</text>`;
+    s += `<text x="${W / 2}" y="${y + 42}" text-anchor="middle" font-size="28" font-weight="700" fill="${P.call}">please both explain.</text>`;
+  }
+  return s + `</svg>`;
+}
+async function sendRecountResult({ token, chatId, threadId, caption, data, fallbackText }) {
+  let png = null;
+  try { png = renderPng(null, recountSvg(data)); } catch (_) { png = null; }
+  if (png && await sendPhoto(token, { chat_id: chatId, message_thread_id: Number(threadId), caption: caption.slice(0, 1000), parse_mode: "HTML" }, png)) return true;
+  return sendText(token, { chat_id: chatId, message_thread_id: Number(threadId), text: fallbackText.slice(0, 4000) });
 }
 
 // ---------- sending ----------
@@ -281,4 +333,4 @@ function isNightToMorning(openingShift, closingShift, closedAt, openedAt) {
   return /morning/i.test(String(openingShift || ""));
 }
 
-module.exports = { isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
+module.exports = { recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
