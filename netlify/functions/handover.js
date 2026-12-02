@@ -182,38 +182,46 @@ function fmt(v, cur, qty) {
   if (!cur || cur === "PHP") return "₱" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${a.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${cur}`;
 }
-function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder }) {
+// Colour themes for the handover image. "paper" = warm light card (default), "slate" = muted dark card.
+const THEMES = {
+  paper: { bg: "#E9E1D3", card: "#FBF7EF", border: "#DDD2BF", head: "#7A2E22", headR: "#7A2E22", kicker: "#F2C9B8", title: "#FFF3E2",
+           label: "#8A7A63", strong: "#3B3024", item: "#2F4A5E", rowBg: "#F2EADD", short: "#B23A2E", over: "#2E7D4F", call: "#7A2E22", note: "#2F6E8F" },
+  slate: { bg: "#1E2328", card: "#2A3036", border: "#3A424A", head: "#5A3A2E", headR: "#5E2F2F", kicker: "#D9A992", title: "#E8D6BF",
+           label: "#9A9184", strong: "#D8C7AE", item: "#B9C7CF", rowBg: "#323940", short: "#D98274", over: "#8FC2A0", call: "#D8B98A", note: "#9FBFD0" },
+};
+function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder, theme }) {
+  const P = THEMES[theme || process.env.HANDOVER_THEME || "paper"] || THEMES.paper;
   const W = 1000, M = 40, rowH = 132;
   const anyMoved = diffs.some(d => d.moved);
   const H = 330 + (anyMoved ? 44 : 0) + diffs.length * rowH + 150;
   const flag = (c, x, y) => { try { return require("./report-image").flagSvg(c, x, y) || ""; } catch (_) { return ""; } };
+  const hc = reminder ? P.headR : P.head;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans">`;
-  s += `<rect width="${W}" height="${H}" fill="#06090D"/>`;
-  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="${H - 2 * M}" rx="28" fill="#0D1219" stroke="#1C2632" stroke-width="2"/>`;
-  // header
-  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="150" rx="28" fill="${reminder ? "#4A1414" : "#3B2D09"}"/>`;
-  s += `<rect x="${M}" y="${M + 120}" width="${W - 2 * M}" height="30" fill="${reminder ? "#4A1414" : "#3B2D09"}"/>`;
-  s += `<text x="${M + 34}" y="${M + 50}" font-size="24" font-weight="700" letter-spacing="3" fill="${reminder ? "#FF8A8A" : "#F7C95C"}">${reminder ? `REMINDER · ${reminder.minutes} MIN` : "PSULIT · " + escXml(branch.toUpperCase())}</text>`;
-  s += `<text x="${M + 34}" y="${M + 112}" font-size="50" font-weight="700" fill="#F4B860">⚠ HANDOVER MISMATCH</text>`;
+  s += `<rect width="${W}" height="${H}" fill="${P.bg}"/>`;
+  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="${H - 2 * M}" rx="28" fill="${P.card}" stroke="${P.border}" stroke-width="2"/>`;
+  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="150" rx="28" fill="${hc}"/>`;
+  s += `<rect x="${M}" y="${M + 120}" width="${W - 2 * M}" height="30" fill="${hc}"/>`;
+  s += `<text x="${M + 34}" y="${M + 50}" font-size="24" font-weight="700" letter-spacing="3" fill="${P.kicker}">${reminder ? `REMINDER · ${reminder.minutes} MIN · ${escXml(branch.toUpperCase())}` : "PSULIT · " + escXml(branch.toUpperCase())}</text>`;
+  s += `<text x="${M + 34}" y="${M + 112}" font-size="50" font-weight="700" fill="${P.title}">⚠ HANDOVER MISMATCH</text>`;
   let y = M + 205;
-  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="#6FA3B8">Closed by <tspan font-weight="700" fill="#E9B872">${escXml(closedBy || "?")}</tspan> · ${escXml(niceTime(closedAt))}</text>`;
+  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="${P.label}">Closed by <tspan font-weight="700" fill="${P.strong}">${escXml(closedBy || "?")}</tspan> · ${escXml(niceTime(closedAt))}</text>`;
   y += 44;
-  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="#6FA3B8">Opened by <tspan font-weight="700" fill="#E9B872">${escXml(teller || "?")}</tspan> · ${escXml(niceTime(openedAt))}</text>`;
-  if (anyMoved) { y += 44; s += `<text x="${M + 34}" y="${y}" font-size="22" fill="#69B7FF">Transactions between the two counts are already included.</text>`; }
+  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="${P.label}">Opened by <tspan font-weight="700" fill="${P.strong}">${escXml(teller || "?")}</tspan> · ${escXml(niceTime(openedAt))}</text>`;
+  if (anyMoved) { y += 44; s += `<text x="${M + 34}" y="${y}" font-size="22" fill="${P.note}">Transactions between the two counts are already included.</text>`; }
   y += 36;
   for (const d of diffs) {
-    const short = d.diff < 0, col = short ? "#FF6B6B" : "#56D98A";
-    s += `<rect x="${M + 24}" y="${y}" width="${W - 2 * M - 48}" height="${rowH - 16}" rx="18" fill="#141B25"/>`;
+    const short = d.diff < 0, col = short ? P.short : P.over;
+    s += `<rect x="${M + 24}" y="${y}" width="${W - 2 * M - 48}" height="${rowH - 16}" rx="18" fill="${P.rowBg}"/>`;
     const fx = /^[A-Z]{3}$/.test(d.currency) && d.label === d.currency ? flag(d.currency, M + 48, y + 22) : "";
     s += fx;
-    s += `<text x="${M + (fx ? 104 : 48)}" y="${y + 46}" font-size="34" font-weight="700" fill="#8EC5F2">${escXml(d.label === "PHP" ? "PHP (peso cash)" : d.label)}</text>`;
+    s += `<text x="${M + (fx ? 104 : 48)}" y="${y + 46}" font-size="34" font-weight="700" fill="${P.item}">${escXml(d.label === "PHP" ? "PHP (peso cash)" : d.label)}</text>`;
     s += `<text x="${W - M - 48}" y="${y + 48}" text-anchor="end" font-size="36" font-weight="700" fill="${col}">${short ? "SHORT" : "OVER"} ${escXml(fmt(d.diff, d.currency, d.qty))}</text>`;
-    s += `<text x="${M + 48}" y="${y + 92}" font-size="25" fill="#6FA3B8">Should be <tspan fill="#E9B872" font-weight="700">${escXml(fmt(d.expected, d.currency, d.qty))}</tspan>   ·   Counted <tspan fill="#E9B872" font-weight="700">${escXml(fmt(d.counted, d.currency, d.qty))}</tspan></text>`;
+    s += `<text x="${M + 48}" y="${y + 92}" font-size="25" fill="${P.label}">Should be <tspan fill="${P.strong}" font-weight="700">${escXml(fmt(d.expected, d.currency, d.qty))}</tspan>   ·   Counted <tspan fill="${P.strong}" font-weight="700">${escXml(fmt(d.counted, d.currency, d.qty))}</tspan></text>`;
     y += rowH;
   }
   y += 30;
-  s += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="30" font-weight="700" fill="#F7C95C">${escXml(teller || "Teller")}: recount ONLY these items now.</text>`;
-  s += `<text x="${W / 2}" y="${y + 44}" text-anchor="middle" font-size="25" fill="#6FA3B8">Tap “Answer here” under this image.</text>`;
+  s += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="30" font-weight="700" fill="${P.call}">${escXml(teller || "Teller")}: recount ONLY these items now.</text>`;
+  s += `<text x="${W / 2}" y="${y + 44}" text-anchor="middle" font-size="25" fill="${P.label}">Tap “Answer here” under this image.</text>`;
   return s + `</svg>`;
 }
 function renderPng(data) {
