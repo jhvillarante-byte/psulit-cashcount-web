@@ -24,7 +24,8 @@ async function load(branch, ref, teller) {
   if (!orig || orig.ok !== true || !orig.last || !Array.isArray(orig.rows) || !orig.rows.length) return { error: "That count could not be found. Please try again in a minute." };
   if (orig.last.countType !== "Opening") return { error: "Only an Opening count can be recounted here." };
   if (String(orig.last.teller || "").trim().toLowerCase() !== String(teller || "").trim().toLowerCase()) return { error: `Only ${orig.last.teller || "the teller who submitted this Opening"} can recount it.` };
-  if (orig.rows.some(r => /^RECOUNT-/i.test(String(r.key || "")))) return { error: "This Opening was already recounted. No second recount." };
+  // Already recounted: the save went through (even if the page did not hear back in time) — say so instead of an error.
+  if (orig.rows.some(r => /^RECOUNT-/i.test(String(r.key || "")))) return { already: true, orig };
   const closing = await L.readerRows(branch, { type: "Closing", excludeRef: ref, beforeAt: orig.last.submittedAt });
   if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return { error: "The last Closing could not be read. Please try again in a minute." };
   const moved = await require("./handover").movesBetween(branch, closing.last.submittedAt, orig.last.submittedAt).catch(() => ({}));
@@ -45,6 +46,7 @@ exports.handler = async (event) => {
   try {
     const st = await load(branch, ref, session.teller);
     if (st.error) return json(200, { ok: false, error: st.error });
+    if (st.already) return json(200, { ok: true, already: true, saved: true, teller: st.orig.last.teller });
     if (!st.items.length) return json(200, { ok: false, error: "This Opening already matches the last Closing. Nothing to recount." });
     if (body.action !== "submit") return json(200, { ok: true, teller: st.orig.last.teller, submittedAt: st.orig.last.submittedAt, items: st.items });
 
@@ -73,22 +75,15 @@ exports.handler = async (event) => {
     if (sync.status !== "synced") return json(200, { ok: false, error: "The recount could not be saved to the live sheet. Please try again." });
 
     const still = L.compareWithClosing(mine, st.closing.rows, st.moved);
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    const chatId = branch === "Alphaland" ? process.env.ALPHALAND_TELEGRAM_CHAT_ID : process.env.SOLAIRE_TELEGRAM_CHAT_ID;
-    const threadId = branch === "Alphaland" ? process.env.ALPHALAND_CASH_COUNT_TOPIC_ID : process.env.SOLAIRE_CASH_COUNT_TOPIC_ID;
-    const msg = [`🔁 CASH COUNT – OPENING (RECOUNT) — ${branch.toUpperCase()}`,
-      `Teller: ${info.teller} · Ref: ${ref}`, `Recounted at ${now.short}`, ``, ...shown, ``,
-      still.length ? [`⚠️ Still does not match the last closing after the recount:`, ...still.map(d => d.line), ``, `${st.closing.last.teller || "Closing teller"} (closing) and ${info.teller} (opening), please both explain.`].join("\n")
-                   : `✅ Handover OK after the recount.`].join("\n");
-    if (token && chatId && threadId) {
-      const H = require("./handover");
-      const esc = t => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const caption = still.length
-        ? `🔁 <b>Opening recount — ${branch}</b>\n⚠️ Still not matching. ${esc(st.closing.last.teller || "Closing teller")} and ${esc(info.teller)}, please both explain.`
-        : `🔁 <b>Opening recount — ${branch}</b>\n✅ Handover OK after the recount.`;
-      await H.sendRecountResult({ token, chatId, threadId, caption, fallbackText: msg,
-        data: { branch, teller: info.teller, ref, recountedAt: now.short, closedBy: st.closing.last.teller, items, still } }).catch(() => null);
-    }
+    // The Telegram image is posted by a background function, so the teller hears "Recount saved" at once
+    // (doing it here made the page time out after the sheet was already updated, Dec 3).
+    try {
+      const site = process.env.URL || "https://psulit-cashcount.netlify.app";
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+      await fetch(`${site}/.netlify/functions/recount-post-background`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret: process.env.AUDIT_READER_SECRET, branch, ref }), signal: ctl.signal }).catch(() => null);
+      clearTimeout(t);
+    } catch (_) { /* the recount is saved either way */ }
     return json(200, { ok: true, matched: !still.length, still: still.map(d => d.label) });
   } catch (e) {
     return json(200, { ok: false, error: "Could not reach the server. Please try again." });

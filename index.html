@@ -2792,6 +2792,7 @@ buildCCTV();
       token = d.token;
       const info = await api({ action: 'info' });
       if (!info.ok) return err(info.error || 'Cannot recount.');
+      if (info.already) { document.getElementById('rc-login').style.display = 'none'; return showSaved(null); }
       items = info.items || [];
       renderForm();
     } catch (e) { err('Unable to reach the server. Check your connection.'); }
@@ -2818,6 +2819,13 @@ buildCCTV();
     });
     document.getElementById('rc-submit').onclick = submit;
   }
+  function showSaved(r) {
+    const f = document.getElementById('rc-form'); if (f) f.style.display = 'none';
+    const d = document.getElementById('rc-done'); d.style.display = 'block';
+    if (!r || r.already) { d.style.background = '#f0fdf4'; d.style.border = '1.5px solid #16a34a'; d.innerHTML = '✅ <b>Your recount is saved.</b> The result is posted in the group. No need to submit again.'; return; }
+    if (r.matched) { d.style.background = '#f0fdf4'; d.style.border = '1.5px solid #16a34a'; d.innerHTML = '✅ <b>Recount saved.</b> It now matches the last closing.'; }
+    else { d.style.background = '#FFF4D6'; d.style.border = '1.5px solid #E8C25A'; d.innerHTML = `⚠️ <b>Recount saved.</b> It still does not match the last closing for: ${esc((r.still || []).join(', '))}. The closing and opening tellers must both explain in the group.`; }
+  }
   async function submit() {
     const f = document.getElementById('rc-form'), e2 = document.getElementById('rc-err2'), values = {};
     for (let i = 0; i < items.length; i++) {
@@ -2835,13 +2843,15 @@ buildCCTV();
     if (!confirm('Submit this recount? You can only recount once.')) return;
     const b = document.getElementById('rc-submit'); b.disabled = true; b.textContent = 'Saving…'; e2.textContent = '';
     try {
-      const r = await api({ action: 'submit', values });
+      let r = await api({ action: 'submit', values });
+      // No clear answer (slow connection / server took too long): check whether the recount was saved anyway.
+      if (!r.ok && !r.already && (/server|reach/i.test(String(r.error || '')) || !r.error)) { const chk = await api({ action: 'info' }).catch(() => ({})); if (chk && chk.already) r = { ok: true, already: true }; }
       if (!r.ok) { e2.textContent = r.error || 'Could not save the recount.'; return; }
-      f.style.display = 'none';
-      const d = document.getElementById('rc-done'); d.style.display = 'block';
-      if (r.matched) { d.style.background = '#f0fdf4'; d.style.border = '1.5px solid #16a34a'; d.innerHTML = '✅ <b>Recount saved.</b> It now matches the last closing.'; }
-      else { d.style.background = '#FFF4D6'; d.style.border = '1.5px solid #E8C25A'; d.innerHTML = `⚠️ <b>Recount saved.</b> It still does not match the last closing for: ${esc((r.still || []).join(', '))}. The closing and opening tellers must both explain in the group.`; }
-    } catch (e) { e2.textContent = 'Unable to reach the server.'; }
+      showSaved(r);
+    } catch (e) {
+      const chk = await api({ action: 'info' }).catch(() => ({}));
+      if (chk && chk.already) showSaved({ ok: true, already: true }); else e2.textContent = 'Unable to reach the server. Please try again.';
+    }
     finally { b.disabled = false; b.textContent = 'Submit recount'; }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
