@@ -356,6 +356,33 @@ function compareWithClosing(mine, closing, moved) {
   }
   return out;
 }
+// After an OPENING: remind the opening teller (tagged, in PSulit Internal) of the audit questions still waiting for an answer
+// at that branch. Needs EXPLAIN_LINK_KEY (the "k" of the tellers' explanation link). Posts nothing when nothing is waiting.
+async function postAuditQuestionReminder({ token, branch, teller }) {
+  const key = String(process.env.EXPLAIN_LINK_KEY || "").trim();
+  if (!key) return { status: "skipped (EXPLAIN_LINK_KEY not set)" };
+  const head = { teller };
+  const site = String(process.env.AUDIT_SITE_URL || "https://psulit-cash-audit.netlify.app").replace(/\/$/, "");
+  let out;
+  try { out = await (await fetch(`${site}/api/explain?k=${encodeURIComponent(key)}&branch=${encodeURIComponent(branch)}&open=1`, { signal: AbortSignal.timeout(8000) })).json(); }
+  catch (e) { return { status: "audit site not reached" }; }
+  if (!out || !out.ok || !out.total) return { status: "nothing waiting" };
+  const H = require("./handover");
+  const target = await H.internalTarget(token);
+  if (!target) return { status: "no internal chat" };
+  const M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const pretty = (d) => { const p = String(d).split("-"); return `${M[Number(p[1]) - 1]} ${Number(p[2])}`; };
+  const lines = [`📋 <b>Audit questions — ${H.escHtml(branch)}</b>`, `${await H.tagHtml(head.teller)}, you opened ${H.escHtml(branch)}. ${out.total} audit question${out.total === 1 ? "" : "s"} still need${out.total === 1 ? "s" : ""} an answer:`, ""];
+  for (const d of out.days) {
+    const link = `${site}/explain.html?k=${encodeURIComponent(key)}&branch=${encodeURIComponent(branch)}&date=${d.date}`;
+    const parts = [d.unanswered ? `${d.unanswered} not answered` : "", d.sentBack ? `${d.sentBack} sent back by Ms. Jen` : "", d.waiting.length ? `${d.waiting.length} waiting for ${[...new Set(d.waiting.map(n => String(n || "").split(" ")[0]))].join(", ")}` : ""].filter(Boolean);
+    lines.push(`• ${pretty(d.date)}: ${parts.join(", ")} — <a href="${H.escHtml(link)}">answer</a>`);
+  }
+  lines.push("", "Please answer them today.");
+  const ok = await H.sendText(token, { ...target, text: lines.join("\n").slice(0, 4000), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+  return { status: ok ? "sent" : "failed", total: out.total };
+}
+
 async function readerRows(branch, opts) {
   const readerUrl = process.env.AUDIT_READER_URL, secret = process.env.AUDIT_READER_SECRET;
   if (!readerUrl || !secret) return null;
@@ -369,6 +396,7 @@ async function tgSend(token, payload) {
 }
 exports.buildCashCountRows = buildCashCountRows;
 exports.postHandoverCheck = postHandoverCheck;
+exports.postAuditQuestionReminder = postAuditQuestionReminder;
 Object.assign(exports, { compareWithClosing, readerRows, tgSend, syncRows, fmtVal, labelFor, numOrNull, CHECKED });
 exports.handler = async (event) => {
   const wrongMethod = requirePost(event);
@@ -410,8 +438,20 @@ exports.handler = async (event) => {
     const sheetSync = await sheetSyncPromise;
     const handover = await postHandoverCheck({ token, chatId, threadId, branch, text: fullText, replyTo: telegramMessageId })
       .catch(e => ({ status: "error", error: e instanceof Error ? e.message : String(e) }));
+    // the audit-question reminder runs in a background function, so this answer to the teller is not delayed
+    let auditReminder = { status: "skipped" };
+    try {
+      const head = buildCashCountRows(fullText, branch)[0];
+      if (head && head.countType === "Opening" && process.env.AUDIT_READER_SECRET) {
+        const site = process.env.URL || "https://psulit-cashcount.netlify.app";
+        await fetch(`${site}/.netlify/functions/audit-reminder-background`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ secret: process.env.AUDIT_READER_SECRET, branch, teller: head.teller }), signal: AbortSignal.timeout(3000) }).catch(() => null);
+        auditReminder = { status: "queued" };
+      }
+    } catch (_) { auditReminder = { status: "error" }; }
     return json(200, {
       handover_check: handover,
+      audit_question_reminder: auditReminder,
       ok: true,
       telegram_sent: true,
       sheet_saved: sheetSync.status === "synced",
