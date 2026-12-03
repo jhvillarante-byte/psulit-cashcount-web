@@ -370,15 +370,8 @@ async function postAuditQuestionReminder({ token, branch, teller }) {
   const H = require("./handover");
   const target = await H.internalTarget(token);
   if (!target) return { status: "no internal chat" };
-  const M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-  const pretty = (d) => { const p = String(d).split("-"); return `${M[Number(p[1]) - 1]} ${Number(p[2])}`; };
-  const lines = [`📋 <b>Audit questions — ${H.escHtml(branch)}</b>`, `${await H.tagHtml(head.teller)}, you opened ${H.escHtml(branch)}. ${out.total} audit question${out.total === 1 ? "" : "s"} still need${out.total === 1 ? "s" : ""} an answer:`, ""];
-  for (const d of out.days) {
-    const link = `${site}/explain.html?k=${encodeURIComponent(key)}&branch=${encodeURIComponent(branch)}&date=${d.date}`;
-    const parts = [d.unanswered ? `${d.unanswered} not answered` : "", d.sentBack ? `${d.sentBack} sent back by Ms. Jen` : "", d.waiting.length ? `${d.waiting.length} waiting for ${[...new Set(d.waiting.map(n => String(n || "").split(" ")[0]))].join(", ")}` : ""].filter(Boolean);
-    lines.push(`• ${pretty(d.date)}: ${parts.join(", ")} — <a href="${H.escHtml(link)}">answer</a>`);
-  }
-  lines.push("", "Please answer them today.");
+  const link = `${site}/explain.html?k=${encodeURIComponent(key)}&branch=${encodeURIComponent(branch)}&date=${encodeURIComponent(out.days[0].date)}`;
+  const lines = [`⏰ <b>Reminder:</b> ${await H.tagHtml(head.teller)}, please check and answer the audit questions.`, "", `${H.escHtml(branch)}: <a href="${H.escHtml(link)}">answer here</a>`];
   const ok = await H.sendText(token, { ...target, text: lines.join("\n").slice(0, 4000), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
   return { status: ok ? "sent" : "failed", total: out.total };
 }
