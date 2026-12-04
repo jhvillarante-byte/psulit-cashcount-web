@@ -28,8 +28,9 @@ async function load(branch, ref, teller) {
   if (orig.rows.some(r => /^RECOUNT-/i.test(String(r.key || "")))) return { already: true, orig };
   const closing = await L.readerRows(branch, { type: "Closing", excludeRef: ref, beforeAt: orig.last.submittedAt });
   if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return { error: "The last Closing could not be read. Please try again in a minute." };
-  const moved = await require("./handover").movesBetween(branch, closing.last.submittedAt, orig.last.submittedAt).catch(() => ({}));
-  const diffs = L.compareWithClosing(orig.rows, closing.rows, moved);
+  const moved0 = await require("./handover").movesBetween(branch, closing.last.submittedAt, orig.last.submittedAt).catch(() => ({}));
+  const fit = require("./handover").countedBefore(moved0, orig.last.submittedAt, (mv) => L.compareWithClosing(orig.rows, closing.rows, mv));
+  const diffs = fit.diffs, moved = fit.moved;
   const items = diffs.map(d => { const r = orig.rows.find(x => x.key === d.key) || {}; return { key: d.key, label: d.label, category: r.category, currency: r.currency, fund: r.fund }; });
   return { orig, closing, items, moved };
 }

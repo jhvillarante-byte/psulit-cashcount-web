@@ -98,6 +98,6 @@
   status = 200
   force = true
 
-# Handover mismatch reminders: every 5 minutes until the opening teller recounts
+# Handover mismatch reminder: runs every 5 minutes, reminds once 10 minutes after the opening if not recounted
 [functions."handover-remind"]
   schedule = "*/5 * * * *"

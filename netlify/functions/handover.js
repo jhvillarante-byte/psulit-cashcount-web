@@ -70,13 +70,16 @@ async function movesBetween(branch, fromAt, toAt) {
   }
   const latest = new Map();
   for (const x of inWin) if (x.ar && (!latest.has(x.ar) || x.at > latest.get(x.ar))) latest.set(x.ar, x.at);
+  const txList = [];
   for (const { t, at, ar } of inWin) {
     if (ar && latest.get(ar) !== at) continue;
     const cur = String(field(t, "Currency")).trim().toUpperCase(), type = String(field(t, "Transaction Type")).trim().toUpperCase();
     const sign = type === "BUY" ? 1 : type === "SELL" ? -1 : 0;
     if (!cur || !sign) continue;
-    if (cur !== "PHP") add(cur, sign * num(field(t, "Foreign Amount")));
-    add("PHP", -sign * num(field(t, "PHP Equivalent")));               // BUY pays pesos out, SELL takes pesos in
+    const fx = cur !== "PHP" ? sign * num(field(t, "Foreign Amount")) : 0, php = -sign * num(field(t, "PHP Equivalent"));
+    if (fx) add(cur, fx);
+    add("PHP", php);               // BUY pays pesos out, SELL takes pesos in
+    txList.push({ at, ar, type, cur, fx, php });
   }
   // Cash Log entries that move physical pesos in or out of the Forex Drawer (same rules as the count check)
   const isForex = (v) => /^forex( drawer)?$/i.test(String(v || "").trim());
@@ -98,7 +101,32 @@ async function movesBetween(branch, fromAt, toAt) {
     else sign = -1;
     if (sign && amt) add("PHP", sign * amt);
   }
+  Object.defineProperty(moved, "_txs", { value: txList, enumerable: false });   // for countedBefore (not a currency)
   return moved;
+}
+
+// A count is SUBMITTED some minutes after the cash is physically counted. A transaction posted in between (before the submit
+// time, but after the drawer was counted) is not in what the teller counted. So when the Forex cash does not match, the latest
+// transactions posted within 60 minutes before the count are left out one by one (newest first); if that makes the Forex cash
+// match exactly, they are treated as AFTER the count. compare(moved) returns the differing lines. (Owner, Dec 4: AR 6373.)
+const COUNT_LAG_MIN = 60;
+function countedBefore(moved, toAt, compare) {
+  const diffs = compare(moved);
+  const isFx = (d) => !d.qty && /^[A-Z]{3}$/.test(d.label || "") && d.label === String(d.currency || "").toUpperCase();
+  if (!diffs.some(isFx)) return { moved, diffs, skipped: [] };
+  const to = stamp(toAt), toMs = stampMs(to);
+  const recent = ((moved && moved._txs) || []).filter(x => Number.isFinite(stampMs(x.at)) && toMs - stampMs(x.at) <= COUNT_LAG_MIN * 60000)
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  let cand = { ...moved };
+  const skipped = [];
+  for (const x of recent) {
+    if (x.fx) cand[x.cur] = Math.round(((cand[x.cur] || 0) - x.fx) * 100) / 100;
+    cand.PHP = Math.round(((cand.PHP || 0) - x.php) * 100) / 100;
+    skipped.push(x);
+    const d2 = compare(cand);
+    if (!d2.some(isFx)) return { moved: cand, diffs: d2, skipped };
+  }
+  return { moved, diffs, skipped: [] };
 }
 
 // ---------- tags ----------
@@ -189,11 +217,12 @@ const THEMES = {
   slate: { bg: "#1E2328", card: "#2A3036", border: "#3A424A", head: "#5A3A2E", headR: "#5E2F2F", kicker: "#D9A992", title: "#E8D6BF",
            label: "#9A9184", strong: "#D8C7AE", item: "#B9C7CF", rowBg: "#323940", short: "#D98274", over: "#8FC2A0", call: "#D8B98A", note: "#9FBFD0" },
 };
-function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder, theme }) {
+function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder, theme, skipped }) {
   const P = THEMES[theme || process.env.HANDOVER_THEME || "paper"] || THEMES.paper;
   const W = 1000, M = 40, rowH = 132;
   const anyMoved = diffs.some(d => d.moved);
-  const H = 330 + (anyMoved ? 44 : 0) + diffs.length * rowH + 150;
+  const skipNote = Array.isArray(skipped) && skipped.length ? `${skipped.map(x => x.ar ? "AR " + x.ar : x.type + " " + x.cur).join(", ")} (${skipped.map(x => niceTime(x.at).replace(/^.*, /, "")).join(", ")}) left out: counted before it.` : "";
+  const H = 330 + (anyMoved ? 44 : 0) + (skipNote ? 36 : 0) + diffs.length * rowH + 150;
   const flag = (c, x, y) => { try { return require("./report-image").flagSvg(c, x, y) || ""; } catch (_) { return ""; } };
   const hc = reminder ? P.headR : P.head;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans">`;
@@ -208,6 +237,7 @@ function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, move
   y += 44;
   s += `<text x="${M + 34}" y="${y}" font-size="27" fill="${P.label}">Opened by <tspan font-weight="700" fill="${P.strong}">${escXml(teller || "?")}</tspan> · ${escXml(niceTime(openedAt))}</text>`;
   if (anyMoved) { y += 44; s += `<text x="${M + 34}" y="${y}" font-size="22" fill="${P.note}">Transactions between the two counts are already included.</text>`; }
+  if (skipNote) { y += 36; s += `<text x="${M + 34}" y="${y}" font-size="22" fill="${P.note}">${escXml(skipNote)}</text>`; }
   y += 36;
   for (const d of diffs) {
     const short = d.diff < 0, col = short ? P.short : P.over;
@@ -297,15 +327,15 @@ async function sendText(token, payload) {
   try { const r = await L().tgSend(token, payload); const d = await r.json().catch(() => ({})); return !!(r.ok && d.ok); } catch (_) { return false; }
 }
 // One alert: the Cash Count topic (teller tagged, first alert only) and the PSulit Internal group (teller tagged). No private messages.
-async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref, closedBy, closedAt, openedAt, diffs, moved, replyTo, internal, reminder }) {
+async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref, closedBy, closedAt, openedAt, diffs, moved, replyTo, internal, reminder, skipped }) {
   const link = recountLink(branch, ref);
   const markup = { inline_keyboard: [[{ text: "✍️ Answer here (recount)", url: link }]] };
   const caption = [`${reminder ? `⏰ <b>Reminder (${reminder.minutes} min)</b> — ` : "⚠️ "}<b>Handover mismatch — ${escHtml(branch)}</b>`,
     `${await tagHtml(teller)}, your opening count does not match the last closing. Please recount the items in the image.`,
-    ...(reminder ? ["This reminder repeats every 5 minutes until you recount."] : []),
+
     `👉 <a href="${escHtml(link)}">Answer here</a>`].join("\n").slice(0, 1000);
   let png = null;
-  try { png = renderPng({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder }); } catch (_) { png = null; }
+  try { png = renderPng({ branch, teller, closedBy, closedAt, openedAt, diffs, moved, reminder, skipped }); } catch (_) { png = null; }
   const textBody = [caption, "", ...diffs.map(d => escHtml(d.line))].join("\n").slice(0, 4000);
   const deliver = async (target, reply, tk = token) => png
     ? (await sendPhoto(tk, { ...target, caption, parse_mode: "HTML", reply_markup: markup, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) }, png))
@@ -333,4 +363,4 @@ function isNightToMorning(openingShift, closingShift, closedAt, openedAt) {
   return /morning/i.test(String(openingShift || ""));
 }
 
-module.exports = { internalTarget, sendText, escHtml, recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
+module.exports = { countedBefore, internalTarget, sendText, escHtml, recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };

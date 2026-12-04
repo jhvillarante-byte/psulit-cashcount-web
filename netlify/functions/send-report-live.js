@@ -326,9 +326,12 @@ async function postHandoverCheck({ token, chatId, threadId, branch, text, replyT
   if (!H.isNightToMorning(head.shift, out.last.shift, out.last.submittedAt, head.submittedAt)) return { status: "skipped (not night closing to morning opening)" };
   // transactions and drawer cash moves posted BETWEEN the last closing and this opening are part of what the opening should hold
   const moved = await H.movesBetween(branch, out.last.submittedAt, head.submittedAt).catch(() => ({}));
-  const diffs = compareWithClosing(rows.map(r => ({ key: r.syncKey.slice(r.syncKey.indexOf(":") + 1), category: r.category, currency: r.currency, fund: r.fundAccount, amount: r.amount, qty: r.quantityUnits })), out.rows, moved);
-  if (!diffs.length) return { status: "matched" };
-  const sent = await H.sendHandoverAlert({ token, chatId, threadId, branch, teller: head.teller, ref: head.reference, closedBy: out.last.teller, closedAt: out.last.submittedAt, openedAt: head.submittedAt, diffs, moved, replyTo, internal: true });
+  const mine = rows.map(r => ({ key: r.syncKey.slice(r.syncKey.indexOf(":") + 1), category: r.category, currency: r.currency, fund: r.fundAccount, amount: r.amount, qty: r.quantityUnits }));
+  // a transaction posted just before this count was submitted may have happened after the drawer was counted
+  const fit = H.countedBefore(moved, head.submittedAt, (mv) => compareWithClosing(mine, out.rows, mv));
+  const diffs = fit.diffs;
+  if (!diffs.length) return { status: "matched" + (fit.skipped.length ? ` (counted before ${fit.skipped.map(x => "AR " + x.ar).join(", ")})` : "") };
+  const sent = await H.sendHandoverAlert({ token, chatId, threadId, branch, teller: head.teller, ref: head.reference, closedBy: out.last.teller, closedAt: out.last.submittedAt, openedAt: head.submittedAt, diffs, moved: fit.moved, skipped: fit.skipped, replyTo, internal: true });
   return { status: sent.topic ? "posted" : "telegram-failed", items: diffs.length, dm: sent.dm, internal: sent.internal };
 }
 
