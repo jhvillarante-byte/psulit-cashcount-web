@@ -80,7 +80,14 @@
       else if (!/^\d+$/.test(text)) errors[key] = "Enter a whole number of 0 or more";
       else values[key] = Number(text);
     });
-    const total = Object.entries(values).reduce((sum, [key, qty]) => sum + qty * Number(key.replace("lottomatik_cash_", "")), 0);
+    // Centavo coins (under ₱1), typed as one peso amount, e.g. 0.55
+    const centsText = String(rawValues?.lottomatik_cash_cents ?? "").replace(/[₱,\s]/g, "");
+    if (centsText === "") values.lottomatik_cash_cents = 0;
+    else if (!/^\d*\.?\d{0,2}$/.test(centsText) || centsText === ".") errors.lottomatik_cash_cents = "Enter centavos like 0.55 (up to 2 decimals)";
+    else if (Number(centsText) >= 1) errors.lottomatik_cash_cents = "Centavos must be less than ₱1 (count whole pesos above)";
+    else values.lottomatik_cash_cents = Math.round(Number(centsText) * 100) / 100;
+    const whole = LOTTOMATIK_DENOMS.reduce((sum, d) => sum + (values[`lottomatik_cash_${d}`] || 0) * d, 0);
+    const total = Math.round((whole + (values.lottomatik_cash_cents || 0)) * 100) / 100;
     return { valid: Object.keys(errors).length === 0, values, total, errors };
   }
 
@@ -94,6 +101,8 @@
       total += qty * denom;
       if (qty > 0) lines.push(`₱${denom.toLocaleString()} × ${qty} = ₱${(qty * denom).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
     });
+    const centsAmt = Number(values.lottomatik_cash_cents || 0);
+    if (centsAmt > 0) { total += centsAmt; lines.push(`Centavos = ₱${centsAmt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`); }
     lines.push(`${mark}Total LottoMatik: ₱${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${mark}`);
     return lines.join("\n");
   }
@@ -107,6 +116,8 @@
       cash[key] = qty;
       cashTotal += qty * denom;
     });
+    const centsKeep = Math.round(Math.max(0, Number(values?.lottomatik_cash_cents || 0)) * 100) / 100;
+    cash.lottomatik_cash_cents = centsKeep; cashTotal = Math.round((cashTotal + centsKeep) * 100) / 100;
     return { version: 1, cash, cashTotal, wallet: wallet === null || wallet === undefined ? null : Number(wallet) };
   }
 
@@ -120,7 +131,8 @@
       const key = `lottomatik_cash_${denom}`;
       return [key, Math.max(0, Math.floor(Number(cash[key] || 0)))];
     })) : null;
-    const cashTotal = normalizedCash ? LOTTOMATIK_DENOMS.reduce((sum, denom) => sum + normalizedCash[`lottomatik_cash_${denom}`] * denom, 0) : Number(raw.cashTotal || 0);
+    if (normalizedCash) normalizedCash.lottomatik_cash_cents = Math.round(Math.max(0, Number(cash.lottomatik_cash_cents || 0)) * 100) / 100;
+    const cashTotal = normalizedCash ? Math.round((LOTTOMATIK_DENOMS.reduce((sum, denom) => sum + normalizedCash[`lottomatik_cash_${denom}`] * denom, 0) + normalizedCash.lottomatik_cash_cents) * 100) / 100 : Number(raw.cashTotal || 0);
     return { version: Number(raw.version || 0), cash: normalizedCash, cashTotal, wallet: wallet === null || wallet === "" ? null : Number(wallet) };
   }
 

@@ -380,6 +380,7 @@
             <div class="denom-row"><span class="denom-label">₱10</span><input class="denom-input" type="number" min="0" step="1" placeholder="0" id="lottomatik_cash_10" oninput="calcLottomatikCashTotal()"><span class="denom-sub" id="lottomatik-cash-sub-10">—</span></div><span class="error" id="err-lottomatik-cash-10"></span>
             <div class="denom-row"><span class="denom-label">₱5</span><input class="denom-input" type="number" min="0" step="1" placeholder="0" id="lottomatik_cash_5" oninput="calcLottomatikCashTotal()"><span class="denom-sub" id="lottomatik-cash-sub-5">—</span></div><span class="error" id="err-lottomatik-cash-5"></span>
             <div class="denom-row"><span class="denom-label">₱1</span><input class="denom-input" type="number" min="0" step="1" placeholder="0" id="lottomatik_cash_1" oninput="calcLottomatikCashTotal()"><span class="denom-sub" id="lottomatik-cash-sub-1">—</span></div><span class="error" id="err-lottomatik-cash-1"></span>
+            <div class="denom-row"><span class="denom-label">Centavos</span><input class="denom-input" type="text" inputmode="decimal" placeholder="0.00" id="lottomatik_cash_cents" oninput="calcLottomatikCashTotal()"><span class="denom-sub" id="lottomatik-cash-sub-cents">coins under ₱1, e.g. 0.55</span></div><span class="error" id="err-lottomatik-cash-cents"></span>
             <div class="denom-total"><span>TOTAL LOTTOMATIK</span><span></span><span class="total-amt" id="lottomatik-cash-total">₱0.00</span></div>
           </div>
           <div style="font-weight:700;color:#1e3a5f;margin:16px 0 6px;">LottoMatik Wallet</div>
@@ -897,10 +898,12 @@ function getLottomatikWalletBalance() {
 }
 
 function readLottomatikCashRawValues() {
-  return Object.fromEntries(ScratchCount.LOTTOMATIK_DENOMS.map(denom => {
+  const raw = Object.fromEntries(ScratchCount.LOTTOMATIK_DENOMS.map(denom => {
     const key = `lottomatik_cash_${denom}`;
     return [key, document.getElementById(key)?.value ?? ""];
   }));
+  raw.lottomatik_cash_cents = document.getElementById("lottomatik_cash_cents")?.value ?? "";
+  return raw;
 }
 
 function clearLottomatikCashErrors() {
@@ -909,6 +912,8 @@ function clearLottomatikCashErrors() {
     const error = document.getElementById(`err-lottomatik-cash-${denom}`);
     if(error) error.textContent = "";
   });
+  const centsErr = document.getElementById("err-lottomatik-cash-cents");
+  if(centsErr) centsErr.textContent = "";
 }
 
 function validateLottomatikCash() {
@@ -963,6 +968,9 @@ function calcLottomatikCashTotal() {
     const sub = document.getElementById(`lottomatik-cash-sub-${denom}`);
     if(sub) sub.textContent = amount > 0 ? `= ₱${amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}` : "—";
   });
+  const centsTxt = String(document.getElementById("lottomatik_cash_cents")?.value || "").replace(/[₱,\s]/g, "");
+  const centsAmt = /^\d*\.?\d{0,2}$/.test(centsTxt) && centsTxt !== "." && Number(centsTxt) < 1 ? Number(centsTxt || 0) : 0;
+  total = Math.round((total + centsAmt) * 100) / 100;
   const totalEl = document.getElementById("lottomatik-cash-total");
   if(totalEl) totalEl.textContent = `₱${total.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 }
@@ -2731,6 +2739,8 @@ function resetForm() {
     const input = document.getElementById(`lottomatik_cash_${denom}`);
     if(input) input.value = "";
   });
+  const centsInput = document.getElementById("lottomatik_cash_cents");
+  if(centsInput) centsInput.value = "";
   calcLottomatikCashTotal();
   clearAllCountInputs();
   refreshScratchByBranch();
