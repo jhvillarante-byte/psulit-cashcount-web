@@ -222,8 +222,9 @@ const THEMES = {
 };
 // Lines for "Posted after the closing": the transactions (and Cash Log drawer moves) between the closing and the opening
 // that touch a currency on the mismatch list. Each: "Dec 6, 7:12 AM · AR 6390 · SELL 500 USD · +₱29,000 · Irene".
-function afterClosingLines(diffs, moved, max = 10) {
+function afterClosingLines(diffs, moved, max = 10, all_ = false) {
   const curs = new Set((diffs || []).filter(d => !d.qty && /^[A-Z]{3}$/.test(d.currency || "") && d.label === d.currency).map(d => d.currency));
+  if (all_) { curs.add("PHP"); for (const t of ((moved && moved._txs) || [])) curs.add(t.cur); }
   if (!curs.size) return [];
   const peso = (v) => (v < 0 ? "−" : "+") + "₱" + Math.abs(v).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const all = [];
@@ -362,6 +363,45 @@ async function sendText(token, payload) {
   try { const r = await L().tgSend(token, payload); const d = await r.json().catch(() => ({})); return !!(r.ok && d.ok); } catch (_) { return false; }
 }
 // One alert: the Cash Count topic (teller tagged, first alert only) and the PSulit Internal group (teller tagged). No private messages.
+// Handover OK: the opening matches the last closing (after what was posted in between). Green image, Cash Count topic only.
+function handoverOkSvg({ branch, teller, closedBy, closedAt, openedAt, moved, skipped, checked, theme }) {
+  const P = THEMES[theme || process.env.HANDOVER_THEME || "paper"] || THEMES.paper;
+  const W = 1000, M = 40;
+  const after = afterClosingLines([], moved, 10, true);
+  const skipNote = Array.isArray(skipped) && skipped.length ? `${skipped.map(x => x.ar ? "AR " + x.ar : x.type + " " + x.cur).join(", ")} left out: counted before it.` : "";
+  const H = 330 + 60 + (skipNote ? 36 : 0) + (after.length ? 70 + after.length * 40 : 0) + 40;
+  const hc = "#2E6B47";
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans">`;
+  s += `<rect width="${W}" height="${H}" fill="${P.bg}"/>`;
+  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="${H - 2 * M}" rx="28" fill="${P.card}" stroke="${P.border}" stroke-width="2"/>`;
+  s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="150" rx="28" fill="${hc}"/><rect x="${M}" y="${M + 120}" width="${W - 2 * M}" height="30" fill="${hc}"/>`;
+  s += `<text x="${M + 34}" y="${M + 50}" font-size="24" font-weight="700" letter-spacing="3" fill="#CDEBD7">PSULIT · ${escXml(branch.toUpperCase())}</text>`;
+  s += `<text x="${M + 34}" y="${M + 112}" font-size="50" font-weight="700" fill="${P.title}">✓ HANDOVER OK</text>`;
+  let y = M + 205;
+  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="${P.label}">Closed by <tspan font-weight="700" fill="${P.strong}">${escXml(closedBy || "?")}</tspan> · ${escXml(niceTime(closedAt))}</text>`;
+  y += 44;
+  s += `<text x="${M + 34}" y="${y}" font-size="27" fill="${P.label}">Opened by <tspan font-weight="700" fill="${P.strong}">${escXml(teller || "?")}</tspan> · ${escXml(niceTime(openedAt))}</text>`;
+  y += 56;
+  s += `<text x="${M + 34}" y="${y}" font-size="28" font-weight="700" fill="#2E6B47">All ${checked || ""} items match the last closing.</text>`.replace("All  items", "All items");
+  if (skipNote) { y += 36; s += `<text x="${M + 34}" y="${y}" font-size="22" fill="${P.note}">${escXml(skipNote)}</text>`; }
+  if (after.length) {
+    y += 30;
+    s += `<text x="${M + 34}" y="${y + 24}" font-size="25" font-weight="700" fill="${P.item}">Posted after the closing (included):</text>`;
+    y += 50;
+    for (const ln of after) { s += `<text x="${M + 48}" y="${y + 24}" font-size="21" fill="${ln.more ? P.label : P.strong}">${escXml(ln.text)}</text>`; y += 40; }
+  }
+  return s + `</svg>`;
+}
+async function sendHandoverOk({ token, chatId, threadId, branch, teller, closedBy, closedAt, openedAt, moved, skipped, checked, replyTo }) {
+  if (!chatId || !threadId) return false;
+  const caption = `✅ <b>Handover OK — ${escHtml(branch)}</b>\n${escHtml(teller || "")}'s opening matches ${escHtml(closedBy || "the last")}'s closing.`;
+  const target = { chat_id: chatId, message_thread_id: threadId, ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) };
+  let png = null;
+  try { png = renderPng(null, handoverOkSvg({ branch, teller, closedBy, closedAt, openedAt, moved, skipped, checked })); } catch (_) { png = null; }
+  if (png && await sendPhoto(token, { ...target, caption, parse_mode: "HTML" }, png)) return true;
+  const after = afterClosingLines([], moved, 10, true);
+  return sendText(token, { ...target, text: [caption, ...(after.length ? ["", "<b>Posted after the closing:</b>", ...after.map(l => escHtml(l.text))] : [])].join("\n").slice(0, 4000), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+}
 async function sendHandoverAlert({ token, chatId, threadId, branch, teller, ref, closedBy, closedAt, openedAt, diffs, moved, replyTo, internal, reminder, skipped }) {
   const link = recountLink(branch, ref);
   const markup = { inline_keyboard: [[{ text: "✍️ Answer here (recount)", url: link }]] };
@@ -399,4 +439,4 @@ function isNightToMorning(openingShift, closingShift, closedAt, openedAt) {
   return /morning/i.test(String(openingShift || ""));
 }
 
-module.exports = { afterClosingLines, countedBefore, internalTarget, sendText, escHtml, recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
+module.exports = { handoverOkSvg, sendHandoverOk, afterClosingLines, countedBefore, internalTarget, sendText, escHtml, recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };

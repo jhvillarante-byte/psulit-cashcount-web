@@ -330,7 +330,11 @@ async function postHandoverCheck({ token, chatId, threadId, branch, text, replyT
   // a transaction posted just before this count was submitted may have happened after the drawer was counted
   const fit = H.countedBefore(moved, head.submittedAt, (mv) => compareWithClosing(mine, out.rows, mv));
   const diffs = fit.diffs;
-  if (!diffs.length) return { status: "matched" + (fit.skipped.length ? ` (counted before ${fit.skipped.map(x => "AR " + x.ar).join(", ")})` : "") };
+  if (!diffs.length) {
+    const checked = mine.filter(r => CHECKED.has(r.category) && out.rows.some(p => p.key === r.key)).length;
+    const ok = await H.sendHandoverOk({ token, chatId, threadId, branch, teller: head.teller, closedBy: out.last.teller, closedAt: out.last.submittedAt, openedAt: head.submittedAt, moved: fit.moved, skipped: fit.skipped, checked, replyTo }).catch(() => false);
+    return { status: "matched" + (fit.skipped.length ? ` (counted before ${fit.skipped.map(x => "AR " + x.ar).join(", ")})` : ""), ok_posted: !!ok };
+  }
   const sent = await H.sendHandoverAlert({ token, chatId, threadId, branch, teller: head.teller, ref: head.reference, closedBy: out.last.teller, closedAt: out.last.submittedAt, openedAt: head.submittedAt, diffs, moved: fit.moved, skipped: fit.skipped, replyTo, internal: true });
   return { status: sent.topic ? "posted" : "telegram-failed", items: diffs.length, dm: sent.dm, internal: sent.internal };
 }
