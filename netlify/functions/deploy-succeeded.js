@@ -1,13 +1,32 @@
-// One-time (Netlify runs this after a successful deploy): post the recount result for Irene's Alphaland opening recount
-// of Dec 3, 2026 (PSC-MX6X05BF-A5O2). Her recount was saved to the live sheet but the page timed out before the result
-// was posted. Expires at 9 PM that day, so later deploys do nothing. Read only; never changes the sheet.
-const { postRecountResult } = require("./_recount-post");
+// One-time (Netlify runs this after a successful deploy): post the "Handover OK" image for Cristina's Solaire
+// opening of Dec 6, 2026 (it tallied before the OK report existed). Expires at 11:30 AM that day, so later deploys
+// do nothing. Read only; never changes the sheet.
+const L = require("./send-report-live");
+const H = require("./handover");
 
-const BRANCH = "Alphaland", REF = "PSC-MX6X05BF-A5O2";
-const EXPIRES = Date.parse("2026-12-03T21:00:00+08:00");
+const BRANCH = "Solaire", REF = "PSC-MXB4SIVW-2GUO";
+const EXPIRES = Date.parse("2026-12-06T11:30:00+08:00");
 
 exports.handler = async () => {
   if (Date.now() > EXPIRES) return { statusCode: 200, body: "expired" };
-  try { const r = await postRecountResult(BRANCH, REF); console.log("one-time recount post", r); return { statusCode: 200, body: r }; }
-  catch (e) { console.log("one-time recount post error", e && e.message); return { statusCode: 200, body: "error" }; }
+  const token = process.env.TELEGRAM_BOT_TOKEN, chatId = process.env.SOLAIRE_TELEGRAM_CHAT_ID, threadId = process.env.SOLAIRE_CASH_COUNT_TOPIC_ID;
+  if (!token || !chatId || !threadId) return { statusCode: 200, body: "not configured" };
+  try {
+    const open = await L.readerRows(BRANCH, { ref: REF });
+    if (!open || open.ok !== true || !open.last || !Array.isArray(open.rows)) return { statusCode: 200, body: "opening not found" };
+    const closing = await L.readerRows(BRANCH, { type: "Closing", excludeRef: REF, beforeAt: open.last.submittedAt });
+    if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return { statusCode: 200, body: "closing not found" };
+    const moved0 = await H.movesBetween(BRANCH, closing.last.submittedAt, open.last.submittedAt).catch(() => ({}));
+    const mine = open.rows;
+    const fit = H.countedBefore(moved0, open.last.submittedAt, (mv) => L.compareWithClosing(mine, closing.rows, mv));
+    if (fit.diffs.length) return { statusCode: 200, body: "not matching, nothing posted" };
+    const checked = mine.filter(r => L.CHECKED.has(r.category) && closing.rows.some(p => p.key === r.key)).length;
+    const ok = await H.sendHandoverOk({ token, chatId, threadId, branch: BRANCH, teller: open.last.teller, closedBy: closing.last.teller,
+      closedAt: closing.last.submittedAt, openedAt: open.last.submittedAt, moved: fit.moved, skipped: fit.skipped, checked });
+    console.log("handover ok", ok, checked);
+    return { statusCode: 200, body: ok ? "posted" : "failed" };
+  } catch (e) {
+    console.log("handover ok error", e && e.message);
+    return { statusCode: 200, body: "error" };
+  }
 };
