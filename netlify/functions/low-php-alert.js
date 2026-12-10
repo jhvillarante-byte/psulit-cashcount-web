@@ -23,8 +23,11 @@ function lowSvg({ branch, php, limit, when }) {
   s += `<rect width="${W}" height="${Ht}" fill="#F4F1EA"/>`;
   s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="${Ht - 2 * M}" rx="22" fill="#FFFFFF" stroke="#D9D2C3" stroke-width="2"/>`;
   s += `<path d="M${M} ${M + 22} a22 22 0 0 1 22 -22 h${W - 2 * M - 44} a22 22 0 0 1 22 22 v${190 - M - 22} h-${W - 2 * M} z" fill="#F2B8AA"/>`;
-  s += `<text x="${M + 40}" y="${M + 62}" font-size="26" font-weight="bold" fill="#5E1B12" letter-spacing="3">PSULIT · ${esc(branch.toUpperCase())}</text>`;
-  s += `<text x="${M + 40}" y="${M + 118}" font-size="50" font-weight="bold" fill="#4A120B">⚠ LOW PHP CASH</text>`;
+  s += `<text x="${M + 40}" y="${M + 62}" font-size="26" font-weight="bold" fill="#5E1B12" letter-spacing="3">PSULIT · LOW PHP CASH</text>`;
+  // branch highlighted: yellow marker band behind the name, dark text
+  const bn = esc(branch.toUpperCase()), bw = Math.round(branch.length * 40 + 120);
+  s += `<rect x="${M + 30}" y="${M + 76}" width="${bw}" height="66" rx="12" fill="#FFE066" stroke="#C99A00" stroke-width="2"/>`;
+  s += `<text x="${M + 48}" y="${M + 126}" font-size="52" font-weight="bold" fill="#2A1A00">⚠ ${bn}</text>`;
   s += `<text x="${W - M - 40}" y="${M + 62}" font-size="24" text-anchor="end" fill="#5E1B12">${esc(when)}</text>`;
   s += `<rect x="${M + 30}" y="230" width="${W - 2 * M - 60}" height="150" rx="14" fill="#F3EEE3"/>`;
   s += `<text x="${M + 60}" y="290" font-size="30" fill="#3B3024">PHP in the Forex drawer</text>`;
