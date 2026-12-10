@@ -439,4 +439,4 @@ function isNightToMorning(openingShift, closingShift, closedAt, openedAt) {
   return /morning/i.test(String(openingShift || ""));
 }
 
-module.exports = { handoverOkSvg, sendHandoverOk, afterClosingLines, countedBefore, internalTarget, sendText, escHtml, recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
+module.exports = { renderPng, sendPhoto, handoverOkSvg, sendHandoverOk, afterClosingLines, countedBefore, internalTarget, sendText, escHtml, recountSvg, sendRecountResult, isNightToMorning, stamp, stampMs, manilaStamp, niceTime, movesBetween, sendHandoverAlert, handoverSvg, tellerHandle, tagHtml };
