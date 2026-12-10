@@ -1,5 +1,5 @@
 // 2:00 PM Manila, Monday to Friday (owner, Dec 10): post an IMAGE to the PSulit Internal group with each branch's PHP cash in
-// the Forex drawer, so the tellers contact the USD buyers or Sheba before 3 PM. The PHP is the last cash count plus the
+// the Forex drawer, so the tellers contact the buyers and suppliers before 3 PM. The PHP is the last cash count plus the
 // transactions and Cash Log entries posted since (the same figure the Cash Count app checks against).
 // Runs by itself (schedule in netlify.toml). Read only; never changes the sheet. Falls back to a text message if the image fails.
 const C = require("./count-check");
@@ -30,8 +30,8 @@ function phpSvg({ rows, when }) {
   }
   y += 20;
   s += `<rect x="${M + 30}" y="${y}" width="${W - 2 * M - 60}" height="${Hcall - 20}" rx="14" fill="#FBE9E4" stroke="#C9543F" stroke-width="2"/>`;
-  s += `<text x="${W / 2}" y="${y + 56}" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">Please contact the USD buyers</text>`;
-  s += `<text x="${W / 2}" y="${y + 100}" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">or Sheba before 3 PM.</text>`;
+  s += `<text x="${W / 2}" y="${y + 56}" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">Please contact the buyers</text>`;
+  s += `<text x="${W / 2}" y="${y + 100}" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">and suppliers before 3 PM.</text>`;
   return s + `</svg>`;
 }
 
@@ -56,7 +56,7 @@ exports.handler = async () => {
   const target = await H.internalTarget(token);
   if (!target) { console.log("php-alert: PSulit Internal chat not found", JSON.stringify(out)); return { statusCode: 200, body: "no internal chat" }; }
   const caption = `💰 <b>PHP cash on hand — 2:00 PM</b>\n` + rows.map(r => `${esc(r.branch)}: <b>${r.ok ? peso(r.php) : "not available"}</b>`).join("\n") +
-    `\n\nPlease contact the USD buyers or Sheba before 3 PM.`;
+    `\n\nPlease contact the buyers and suppliers before 3 PM.`;
   let sent = false, how = "image";
   try { const png = H.renderPng(null, phpSvg({ rows, when })); sent = await H.sendPhoto(token, { ...target, caption, parse_mode: "HTML" }, png); } catch (e) { console.log("php-alert image failed:", e && e.message); }
   if (!sent) {
