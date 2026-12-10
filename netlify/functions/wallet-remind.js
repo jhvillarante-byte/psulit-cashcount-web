@@ -1,7 +1,7 @@
-// LottoMatik wallet reminder (owner, Dec 10): every 3 hours while Alphaland is open, remind the teller on duty to check the
+// LottoMatik wallet reminder (owner, Dec 10): every 2 hours while Alphaland is open, remind the teller on duty to check the
 // LottoMatik wallet and tell Ms. Jen if it is ₱4,000 or lower so she can top up. Goes to the Alphaland Cash Count topic (teller
 // tagged) and to PSulit Internal. Skipped when the branch is already closed (the last count is a Closing).
-// Schedule in netlify.toml (UTC): 12 PM, 3 PM, 6 PM, 9 PM, 12 AM, 3 AM Manila. Read only.
+// Schedule in netlify.toml (UTC): 12 PM, 2, 4, 6, 8, 10 PM, 12 AM, 2 AM Manila. Read only.
 const L = require("./send-report-live");
 const H = require("./handover");
 
