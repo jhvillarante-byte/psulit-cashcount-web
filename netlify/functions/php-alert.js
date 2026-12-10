@@ -1,4 +1,4 @@
-// 2:00 PM Manila, Monday to Friday (owner, Dec 10): post an IMAGE to the PSulit Internal group with each branch's PHP cash in
+// 1:30 PM Manila, Monday to Friday (owner, Dec 10): post an IMAGE to the PSulit Internal group with each branch's PHP cash in
 // the Forex drawer, so the tellers contact the buyers and suppliers before 3 PM. The PHP is the last cash count plus the
 // transactions and Cash Log entries posted since (the same figure the Cash Count app checks against).
 // Runs by itself (schedule in netlify.toml). Read only; never changes the sheet. Falls back to a text message if the image fails.
@@ -18,7 +18,7 @@ function phpSvg({ rows, when }) {
   s += `<rect width="${W}" height="${Ht}" fill="#F4F1EA"/>`;
   s += `<rect x="${M}" y="${M}" width="${W - 2 * M}" height="${Ht - 2 * M}" rx="22" fill="#FFFFFF" stroke="#D9D2C3" stroke-width="2"/>`;
   s += `<path d="M${M} ${M + 22} a22 22 0 0 1 22 -22 h${W - 2 * M - 44} a22 22 0 0 1 22 22 v${H0 - M - 22} h-${W - 2 * M} z" fill="#EDC452"/>`;
-  s += `<text x="${M + 40}" y="${M + 62}" font-size="26" font-weight="bold" fill="#3B2F12" letter-spacing="3">PSULIT · 2 PM CASH CHECK</text>`;
+  s += `<text x="${M + 40}" y="${M + 62}" font-size="26" font-weight="bold" fill="#3B2F12" letter-spacing="3">PSULIT · 1:30 PM CASH CHECK</text>`;
   s += `<text x="${M + 40}" y="${M + 118}" font-size="48" font-weight="bold" fill="#1F1A0E">PHP CASH ON HAND</text>`;
   s += `<text x="${W - M - 40}" y="${M + 62}" font-size="24" text-anchor="end" fill="#3B2F12">${esc(when)}</text>`;
   let y = H0 + 40;
@@ -55,7 +55,7 @@ exports.handler = async () => {
 
   const target = await H.internalTarget(token);
   if (!target) { console.log("php-alert: PSulit Internal chat not found", JSON.stringify(out)); return { statusCode: 200, body: "no internal chat" }; }
-  const caption = `💰 <b>PHP cash on hand — 2:00 PM</b>\n` + rows.map(r => `${esc(r.branch)}: <b>${r.ok ? peso(r.php) : "not available"}</b>`).join("\n") +
+  const caption = `💰 <b>PHP cash on hand — 1:30 PM</b>\n` + rows.map(r => `${esc(r.branch)}: <b>${r.ok ? peso(r.php) : "not available"}</b>`).join("\n") +
     `\n\nPlease contact the buyers and suppliers before 3 PM.`;
   let sent = false, how = "image";
   try { const png = H.renderPng(null, phpSvg({ rows, when })); sent = await H.sendPhoto(token, { ...target, caption, parse_mode: "HTML" }, png); } catch (e) { console.log("php-alert image failed:", e && e.message); }

@@ -104,7 +104,7 @@
 
 # PHP cash alert to PSulit Internal: 2:00 PM Manila (06:00 UTC), Monday to Friday
 [functions."php-alert"]
-  schedule = "0 6 * * 1-5"
+  schedule = "30 5 * * 1-5"
 
 # Low PHP alert to PSulit Internal: every 15 minutes, alerts once when Solaire drops below ₱500k or Alphaland below ₱50k
 [functions."low-php-alert"]
