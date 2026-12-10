@@ -114,4 +114,4 @@
   schedule = "*/15 * * * *"
 
 [functions."wallet-remind"]
-  schedule = "0 4,6,8,10,12,14,16,18 * * *"
+  schedule = "0 4,6,8,10,12 * * *"
