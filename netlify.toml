@@ -101,3 +101,7 @@
 # Handover mismatch reminder: runs every 5 minutes, reminds once 10 minutes after the opening if not recounted
 [functions."handover-remind"]
   schedule = "*/5 * * * *"
+
+# PHP cash alert to PSulit Internal: 2:00 PM Manila (06:00 UTC), Monday to Friday
+[functions."php-alert"]
+  schedule = "0 6 * * 1-5"

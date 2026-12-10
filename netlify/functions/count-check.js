@@ -17,20 +17,15 @@ function stamp(v) {
 }
 const field = (row, ...names) => { for (const n of names) if (row[n] !== undefined) return row[n]; return ""; };
 
-exports.handler = async (event) => {
-  const wrong = requirePost(event);
-  if (wrong) return wrong;
-  if (!verifyToken(event.headers.authorization || event.headers.Authorization)) return json(401, { ok: false, error: "Session expired. Please log in again." });
-  const body = parseBody(event) || {};
-  const branch = body.branch === "Alphaland" ? "Alphaland" : body.branch === "Solaire" ? "Solaire" : "";
-  if (!branch) return json(400, { ok: false, error: "Unknown branch." });
+// Shared: expected amounts for a branch right now (last count + transactions + Cash Log since). Also used by php-alert.js.
+async function computeExpected(branch) {
   const readerUrl = process.env.AUDIT_READER_URL, secret = process.env.AUDIT_READER_SECRET;
-  if (!readerUrl || !secret) return json(200, { ok: true, expected: null, warning: "Audit Reader not configured." });
+  if (!readerUrl || !secret) return { ok: true, expected: null, warning: "Audit Reader not configured." };
   try {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
     const url = readerUrl + (readerUrl.includes("?") ? "&" : "?") + "branch=" + encodeURIComponent(branch) + "&date=" + today + "&auditRead=all&secret=" + encodeURIComponent(secret);
     const out = JSON.parse(await (await fetch(url, { signal: AbortSignal.timeout(20000) })).text());
-    if (!out || out.ok !== true || !out.sheets) return json(200, { ok: true, expected: null, warning: String((out && out.error) || "No answer from reader.") });
+    if (!out || out.ok !== true || !out.sheets) return ({ ok: true, expected: null, warning: String((out && out.error) || "No answer from reader.") });
     const counts = (out.sheets[branch + " Cash Count"] || {}).rows || [];
     const cashlog = (out.sheets[branch + " Expense & Cash Movement"] || {}).rows || [];
     const txs = (out.sheets[branch + " Transactions"] || {}).rows || [];
@@ -41,7 +36,7 @@ exports.handler = async (event) => {
       if (!at || !ref) continue;
       if (!last || at > last.at) last = { at, ref, teller: String(field(r, "Teller") || ""), type: String(field(r, "Count Type") || ""), shift: String(field(r, "Shift") || "") };
     }
-    if (!last) return json(200, { ok: true, expected: null, warning: "No earlier count found." });
+    if (!last) return ({ ok: true, expected: null, warning: "No earlier count found." });
     const base = {};
     for (const r of counts) {
       if (String(field(r, "Reference")).trim() !== last.ref) continue;
@@ -89,8 +84,19 @@ exports.handler = async (event) => {
       expected.PHP = (expected.PHP || 0) + sign * amt;
       moved.PHP = (moved.PHP || 0) + sign * amt;
     }
-    return json(200, { ok: true, last, base, moved, expected });
+    return { ok: true, last, base, moved, expected };
   } catch (e) {
-    return json(200, { ok: true, expected: null, warning: e instanceof Error ? e.message : String(e) });
+    return { ok: true, expected: null, warning: e instanceof Error ? e.message : String(e) };
   }
+}
+
+exports.handler = async (event) => {
+  const wrong = requirePost(event);
+  if (wrong) return wrong;
+  if (!verifyToken(event.headers.authorization || event.headers.Authorization)) return json(401, { ok: false, error: "Session expired. Please log in again." });
+  const body = parseBody(event) || {};
+  const branch = body.branch === "Alphaland" ? "Alphaland" : body.branch === "Solaire" ? "Solaire" : "";
+  if (!branch) return json(400, { ok: false, error: "Unknown branch." });
+  return json(200, await computeExpected(branch));
 };
+exports.computeExpected = computeExpected;
