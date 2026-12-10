@@ -34,8 +34,8 @@ function lowSvg({ branch, php, limit, when }) {
   s += `<text x="${M + 60}" y="352" font-size="54" font-weight="bold" fill="#9A2F24">${esc(peso(php))}</text>`;
   s += `<text x="${W - M - 60}" y="352" font-size="28" text-anchor="end" fill="#3B3024">below ${esc(pesoShort(limit))}</text>`;
   s += `<rect x="${M + 30}" y="410" width="${W - 2 * M - 60}" height="140" rx="14" fill="#FBE9E4" stroke="#C9543F" stroke-width="2"/>`;
-  s += `<text x="${W / 2}" y="465" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">Please contact the USD buyers</text>`;
-  s += `<text x="${W / 2}" y="510" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">or Sheba to bring in PHP.</text>`;
+  s += `<text x="${W / 2}" y="465" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">Please contact the buyers</text>`;
+  s += `<text x="${W / 2}" y="510" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">and suppliers to bring in PHP.</text>`;
   return s + `</svg>`;
 }
 
@@ -50,7 +50,7 @@ async function checkBranch(branch, limit, token, target) {
   if (Number.isFinite(was) && was < limit) return `still low (${Math.round(php)}), already alerted`;
   if (!target) return "low but no Internal chat";
   const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(nowMs));
-  const caption = `⚠️ <b>Low PHP — ${esc(branch)}</b>\nPHP in the Forex drawer is <b>${peso(php)}</b>, below ${pesoShort(limit)}.\nPlease contact the USD buyers or Sheba to bring in PHP.`;
+  const caption = `⚠️ <b>Low PHP — ${esc(branch)}</b>\nPHP in the Forex drawer is <b>${peso(php)}</b>, below ${pesoShort(limit)}.\nPlease contact the buyers and suppliers to bring in PHP.`;
   let sent = false;
   try { sent = await H.sendPhoto(token, { ...target, caption, parse_mode: "HTML" }, H.renderPng(null, lowSvg({ branch, php, limit, when }))); } catch (e) { console.log("low-php image failed:", e && e.message); }
   if (!sent) { try { const r = await L.tgSend(token, { ...target, text: caption, parse_mode: "HTML" }); const d = await r.json().catch(() => ({})); sent = !!(r.ok && d.ok); } catch (_) {} }
