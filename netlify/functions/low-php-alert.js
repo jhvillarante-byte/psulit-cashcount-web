@@ -1,6 +1,7 @@
 // Low PHP alert (owner, Dec 10): every 15 minutes, check each branch's PHP in the Forex drawer (last cash count + the
 // transactions and Cash Log entries posted since). When it DROPS below the limit — Solaire ₱500,000, Alphaland ₱50,000 —
-// post one red image to PSulit Internal. It compares "now" with 15 minutes ago, so it alerts once per drop (no state kept);
+// post one red image to PSulit Internal (at night, 6 PM–9 AM, it says to ask for rates as soon as the shop opens; a branch
+// still low at 4:00 AM is alerted again). It compares "now" with 15 minutes ago, so it alerts once per drop (no state kept);
 // if PHP goes back above the limit and drops again, it alerts again.
 // Limits can be changed with LOW_PHP_SOLAIRE / LOW_PHP_ALPHALAND. Scheduled in netlify.toml. Read only.
 const C = require("./count-check");
@@ -8,6 +9,8 @@ const H = require("./handover");
 const L = require("./send-report-live");
 
 const STEP_MIN = 15;
+const NIGHT_FROM = 18, DAY_FROM = 9;   // Manila hours: night alert from 6 PM until 9 AM
+const manilaHour = (ms) => new Date(ms + 8 * 3600 * 1000).getUTCHours();
 const LIMITS = () => ({
   Solaire: Number(process.env.LOW_PHP_SOLAIRE) || 500000,
   Alphaland: Number(process.env.LOW_PHP_ALPHALAND) || 50000,
@@ -17,7 +20,8 @@ const pesoShort = (n) => "₱" + Number(n || 0).toLocaleString("en-US", { maximu
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const manila = (ms) => new Date(ms + 8 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19);
 
-function lowSvg({ branch, php, limit, when }) {
+function lowSvg({ branch, php, limit, when, night }) {
+  const ask = night ? ["Please ask for rates immediately", "upon opening of shop."] : ["Please contact the buyers", "and suppliers to bring in PHP."];
   const W = 1000, M = 40, Ht = 640;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" font-family="DejaVu Sans">`;
   s += `<rect width="${W}" height="${Ht}" fill="#F4F1EA"/>`;
@@ -34,8 +38,8 @@ function lowSvg({ branch, php, limit, when }) {
   s += `<text x="${M + 60}" y="352" font-size="54" font-weight="bold" fill="#9A2F24">${esc(peso(php))}</text>`;
   s += `<text x="${W - M - 60}" y="352" font-size="28" text-anchor="end" fill="#3B3024">below ${esc(pesoShort(limit))}</text>`;
   s += `<rect x="${M + 30}" y="410" width="${W - 2 * M - 60}" height="140" rx="14" fill="#FBE9E4" stroke="#C9543F" stroke-width="2"/>`;
-  s += `<text x="${W / 2}" y="465" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">Please contact the buyers</text>`;
-  s += `<text x="${W / 2}" y="510" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">and suppliers to bring in PHP.</text>`;
+  s += `<text x="${W / 2}" y="465" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">${esc(ask[0])}</text>`;
+  s += `<text x="${W / 2}" y="510" font-size="33" font-weight="bold" text-anchor="middle" fill="#7A2318">${esc(ask[1])}</text>`;
   return s + `</svg>`;
 }
 
@@ -47,12 +51,17 @@ async function checkBranch(branch, limit, token, target) {
   if (php >= limit) return `ok (${Math.round(php)})`;
   const before = await C.computeExpected(branch, manila(nowMs - STEP_MIN * 60000));
   const was = before && before.expected ? Number(before.expected.PHP) : NaN;
-  if (Number.isFinite(was) && was < limit) return `still low (${Math.round(php)}), already alerted`;
+  // Night (6 PM to 9 AM Manila): buyers and suppliers are closed, so the alert says to ask for rates as soon as the shop opens.
+  // At 4:00 AM (closing time) a branch that is still low gets the night alert again, for the morning team.
+  const hr = manilaHour(nowMs), mi = new Date(nowMs + 8 * 3600 * 1000).getUTCMinutes();
+  const night = hr >= NIGHT_FROM || hr < DAY_FROM;
+  const fourAm = hr === 4 && mi < STEP_MIN;
+  if (!fourAm && Number.isFinite(was) && was < limit) return `still low (${Math.round(php)}), already alerted`;
   if (!target) return "low but no Internal chat";
   const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(nowMs));
-  const caption = `⚠️ <b>Low PHP — ${esc(branch)}</b>\nPHP in the Forex drawer is <b>${peso(php)}</b>, below ${pesoShort(limit)}.\nPlease contact the buyers and suppliers to bring in PHP.`;
+  const caption = `⚠️ <b>Low PHP — ${esc(branch)}</b>\nPHP in the Forex drawer is <b>${peso(php)}</b>, below ${pesoShort(limit)}.\n${night ? "Please ask for rates immediately upon opening of shop." : "Please contact the buyers and suppliers to bring in PHP."}`;
   let sent = false;
-  try { sent = await H.sendPhoto(token, { ...target, caption, parse_mode: "HTML" }, H.renderPng(null, lowSvg({ branch, php, limit, when }))); } catch (e) { console.log("low-php image failed:", e && e.message); }
+  try { sent = await H.sendPhoto(token, { ...target, caption, parse_mode: "HTML" }, H.renderPng(null, lowSvg({ branch, php, limit, when, night }))); } catch (e) { console.log("low-php image failed:", e && e.message); }
   if (!sent) { try { const r = await L.tgSend(token, { ...target, text: caption, parse_mode: "HTML" }); const d = await r.json().catch(() => ({})); sent = !!(r.ok && d.ok); } catch (_) {} }
   return `ALERT ${sent ? "sent" : "failed"} (${Math.round(php)})`;
 }
