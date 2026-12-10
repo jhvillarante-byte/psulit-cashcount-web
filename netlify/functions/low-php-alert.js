@@ -1,7 +1,8 @@
 // Low PHP alert (owner, Dec 10): every 15 minutes, check each branch's PHP in the Forex drawer (last cash count + the
 // transactions and Cash Log entries posted since). When it DROPS below the limit — Solaire ₱500,000, Alphaland ₱50,000 —
 // post one red image to PSulit Internal (at night, 6 PM–9 AM, it says to ask for rates as soon as the shop opens; Solaire
-// still low at 4:00 AM is alerted again). Alphaland (10 AM–9 PM) gets no alerts while closed, only one at 9:45 AM if still low. It compares "now" with 15 minutes ago, so it alerts once per drop (no state kept);
+// still low at 4:00 AM is alerted again). No alerts while a branch is closed: Solaire 5 AM–9 AM, Alphaland 9 PM–10 AM
+// (Alphaland gets one at 9:45 AM if still low). It compares "now" with 15 minutes ago, so it alerts once per drop (no state kept);
 // if PHP goes back above the limit and drops again, it alerts again.
 // Limits can be changed with LOW_PHP_SOLAIRE / LOW_PHP_ALPHALAND. Scheduled in netlify.toml. Read only.
 const C = require("./count-check");
@@ -10,8 +11,10 @@ const L = require("./send-report-live");
 
 const STEP_MIN = 15;
 const NIGHT_FROM = 18, DAY_FROM = 9;   // Manila hours: night alert from 6 PM until 9 AM
-// Alphaland is open 10 AM to 9 PM only: no alerts while it is closed; if it is still low, one alert at 9:45 AM before opening.
-const HOURS = { Alphaland: { open: 10, close: 21, morning: [9, 45] } };
+// Shop hours (Manila): no alerts while a branch is closed. "re" is the one repeat alert for a branch that is still low:
+// Solaire (9 AM to 5 AM) at 4:00 AM, before closing; Alphaland (10 AM to 9 PM) at 9:45 AM, before opening.
+const HOURS = { Solaire: { open: 9, close: 5, re: [4, 0] }, Alphaland: { open: 10, close: 21, re: [9, 45] } };
+const isClosed = (h, hr) => h.close > h.open ? (hr < h.open || hr >= h.close) : (hr >= h.close && hr < h.open);
 const manilaHour = (ms) => new Date(ms + 8 * 3600 * 1000).getUTCHours();
 const LIMITS = () => ({
   Solaire: Number(process.env.LOW_PHP_SOLAIRE) || 500000,
@@ -57,10 +60,9 @@ async function checkBranch(branch, limit, token, target) {
   // At 4:00 AM (closing time) a branch that is still low gets the night alert again, for the morning team.
   const hr = manilaHour(nowMs), mi = new Date(nowMs + 8 * 3600 * 1000).getUTCMinutes();
   const hours = HOURS[branch];
-  // Re-alert slot for a branch that is still low: 4:00 AM (Solaire closing) or 9:45 AM for Alphaland (before it opens).
-  const reAlert = hours ? (hr === hours.morning[0] && mi >= hours.morning[1] && mi < hours.morning[1] + STEP_MIN) : (hr === 4 && mi < STEP_MIN);
-  const night = hr >= NIGHT_FROM || hr < DAY_FROM || (!!hours && reAlert);
-  if (hours && !reAlert && (hr < hours.open || hr >= hours.close)) return `low (${Math.round(php)}) but ${branch} is closed`;
+  const reAlert = hr === hours.re[0] && mi >= hours.re[1] && mi < hours.re[1] + STEP_MIN;
+  const night = hr >= NIGHT_FROM || hr < DAY_FROM || reAlert;
+  if (!reAlert && isClosed(hours, hr)) return `low (${Math.round(php)}) but ${branch} is closed`;
   // Alert only on a real drop: the reading 15 minutes ago was at or above the limit. If that reading failed, do not alert
   // (a failed read used to look like a new drop and made the alert repeat).
   if (!reAlert && !(Number.isFinite(was) && was >= limit)) return `still low (${Math.round(php)}), already alerted` + (Number.isFinite(was) ? "" : " (earlier reading failed)");
