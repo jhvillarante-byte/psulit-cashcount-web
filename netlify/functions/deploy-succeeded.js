@@ -1,11 +1,11 @@
-// One-time (Netlify runs this after a successful deploy): post the "Handover OK" image for Cristina's Solaire
-// opening of Dec 6, 2026 (it tallied before the OK report existed). Expires at 11:30 AM that day, so later deploys
-// do nothing. Read only; never changes the sheet.
+// One-time (Netlify runs this after a successful deploy): re-post the "Handover OK" image for Jazelle's Solaire
+// opening of Dec 10, 2026 (the first post was deleted; the closing teller name was corrected to Joan Legaspi).
+// Expires at 12:00 noon that day, so later deploys do nothing. Read only; never changes the sheet.
 const L = require("./send-report-live");
 const H = require("./handover");
 
-const BRANCH = "Solaire", REF = "PSC-MXB4SIVW-2GUO";
-const EXPIRES = Date.parse("2026-12-06T11:30:00+08:00");
+const BRANCH = "Solaire", REF = "PSC-MXGVPDVA-5S7Z";
+const EXPIRES = Date.parse("2026-12-10T12:00:00+08:00");
 
 exports.handler = async () => {
   if (Date.now() > EXPIRES) return { statusCode: 200, body: "expired" };
