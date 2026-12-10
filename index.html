@@ -2118,6 +2118,14 @@ function updateTotals(code) {
   updateCountCheck(code);
 }
 
+// Copied count: the amount typed is exactly the last count, although transactions since then changed this currency.
+// A real count cannot come out the same, so it was copied (or not recounted).
+function isCopiedCount(cc, code, got) {
+  if (!cc || !cc.base || !cc.moved) return false;
+  const moved = Number(cc.moved[code] || 0), base = Math.round(Number(cc.base[code] || 0) * 100) / 100;
+  if (Math.abs(moved) < (code === "PHP" ? 1 : 0.01)) return false;
+  return Math.abs(got - base) < 0.005 && (base !== 0 || got !== 0);
+}
 // Live check while counting: once the teller has entered a total that does not match what the records say this currency
 // should be (last count + transactions since), warn right away. The expected amount itself is not shown here.
 function updateCountCheck(code) {
@@ -2136,6 +2144,10 @@ function updateCountCheck(code) {
   const got = Math.round(Number(getTotal(code) || 0) * 100) / 100, exp = Math.round(Number(cc.expected[code] || 0) * 100) / 100;
   const tol = code === "PHP" ? 20 : 0.01;   // pesos: allow centavo rounding of the day's transactions
   if (got === 0 || Math.abs(got - exp) < tol) { box.style.display = "none"; return; }
+  if (isCopiedCount(cc, code, got)) {
+    box.textContent = `⛔ ${code} is exactly the same as the last count, but transactions changed ${code} since then. Count the actual cash in the drawer — do not copy the last count.`;
+    box.style.display = "block"; return;
+  }
   box.textContent = `⚠️ ${code} does not match the records — it is ${got > exp ? "MORE" : "LESS"} than expected. Count again and check each box (e.g. an extra digit).`;
   box.style.display = "block";
 }
@@ -2581,6 +2593,20 @@ async function handleSubmit() {
     const cc = state.countCheck ? await Promise.race([state.countCheck, new Promise(r => setTimeout(() => r(null), 6000))]) : null;
     if (cc && cc.ok && cc.expected) {
       const codes = new Set([...Object.keys(cc.expected), ...(state.activeCurrencies || [])].filter(Boolean));
+      const f0 = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+      // Copied counts first: same as the last count although transactions changed the currency. Stops the send.
+      const copied = [];
+      codes.forEach(code => {
+        const got = (state.activeCurrencies || []).includes(code) ? Math.round(Number(getTotal(code) || 0) * 100) / 100 : 0;
+        if (isCopiedCount(cc, code, got)) copied.push(code);
+      });
+      if (copied.length) {
+        const lines = copied.map(c => `${c}: you entered ${f0(getTotal(c) || 0)} — exactly the last count, but transactions since then changed it by ${Number(cc.moved[c]) > 0 ? "+" : ""}${f0(cc.moved[c])}`);
+        const why = prompt("⛔ These look COPIED from the last count (" + (cc.last && cc.last.teller || "last teller") + "):\n\n" + lines.join("\n") +
+          "\n\nCount the actual cash and correct it. Tap Cancel to go back and recount.\n\nOnly if you really counted and it is the same, type why (this goes with the report):", "");
+        if (why === null || String(why).trim().length < 10) { goTo(4); if (why !== null) alert("Please recount, or write a clear reason (at least 10 letters)."); return; }
+        countCheckNote += "\n⛔ Same as the last count despite transactions (" + copied.join(", ") + "). Teller's reason: " + String(why).trim().slice(0, 200);
+      }
       const issues = [];
       codes.forEach(code => {
         const exp = Math.round(Number(cc.expected[code] || 0) * 100) / 100;
