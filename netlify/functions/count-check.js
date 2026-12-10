@@ -18,7 +18,8 @@ function stamp(v) {
 const field = (row, ...names) => { for (const n of names) if (row[n] !== undefined) return row[n]; return ""; };
 
 // Shared: expected amounts for a branch right now (last count + transactions + Cash Log since). Also used by php-alert.js.
-async function computeExpected(branch) {
+async function computeExpected(branch, asOf) {
+  // asOf (optional, "YYYY-MM-DD HH:MM:SS" Manila): the amounts as they stood at that moment (later counts and entries ignored)
   const readerUrl = process.env.AUDIT_READER_URL, secret = process.env.AUDIT_READER_SECRET;
   if (!readerUrl || !secret) return { ok: true, expected: null, warning: "Audit Reader not configured." };
   try {
@@ -34,6 +35,7 @@ async function computeExpected(branch) {
     for (const r of counts) {
       const at = stamp(field(r, "Submitted At")), ref = String(field(r, "Reference") || "").trim();
       if (!at || !ref) continue;
+      if (asOf && at > asOf) continue;
       if (!last || at > last.at) last = { at, ref, teller: String(field(r, "Teller") || ""), type: String(field(r, "Count Type") || ""), shift: String(field(r, "Shift") || "") };
     }
     if (!last) return ({ ok: true, expected: null, warning: "No earlier count found." });
@@ -49,6 +51,7 @@ async function computeExpected(branch) {
     for (const t of txs) {
       const at = stamp(field(t, "Official Timestamp"));
       if (!at || at <= last.at) continue;
+      if (asOf && at > asOf) continue;
       if (/void/i.test(String(field(t, "Status") || ""))) continue;
       const cur = String(field(t, "Currency")).trim().toUpperCase(), type = String(field(t, "Transaction Type")).trim().toUpperCase();
       if (!cur || cur === "PHP") continue;
@@ -68,6 +71,7 @@ async function computeExpected(branch) {
       if (!Number.isFinite(t)) continue;
       const at = new Date(t + 8 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19);   // Manila wall time
       if (at <= last.at) continue;
+      if (asOf && at > asOf) continue;
       const desc = String(field(e, "Description") || "");
       if (/^\[VOIDED/i.test(desc)) continue;
       if (String(field(e, "Actual Currency") || "PHP").trim().toUpperCase() !== "PHP") continue;
