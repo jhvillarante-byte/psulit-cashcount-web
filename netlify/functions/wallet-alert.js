@@ -1,6 +1,7 @@
 // LottoMatik wallet alert (owner, Dec 10): when a Cash Count's "LottoMatik Wallet" amount is ₱4,000 or lower, post one image to
-// PSulit Internal so the wallet can be topped up. It alerts ONCE per drop: only when the count that was just submitted (in the
-// last 15 minutes) is at/below the limit and the count before it was above. Limit can be changed with LM_WALLET_LIMIT.
+// PSulit Internal so the wallet can be topped up. It checks only the count that was just submitted (in the last 15 minutes),
+// so each opening/closing count that shows the wallet low alerts once (even if the previous count was low too).
+// Limit can be changed with LM_WALLET_LIMIT.
 // Scheduled every 15 minutes in netlify.toml. Read only.
 const H = require("./handover");
 const L = require("./send-report-live");
@@ -60,7 +61,7 @@ exports.handler = async () => {
     const last = counts[counts.length - 1], prev = counts[counts.length - 2], limit = LIMIT(), now = Date.now();
     const fresh = last.at > now - STEP_MIN * 60000 && last.at <= now + 60000;
     const verdict = { wallet: last.amt, prev: prev.amt, fresh };
-    if (!(fresh && last.amt <= limit && prev.amt > limit)) { console.log("wallet-alert", JSON.stringify(verdict)); return { statusCode: 200, body: JSON.stringify({ ...verdict, alert: false }) }; }
+    if (!(fresh && last.amt <= limit)) { console.log("wallet-alert", JSON.stringify(verdict)); return { statusCode: 200, body: JSON.stringify({ ...verdict, alert: false }) }; }
     const target = await H.internalTarget(token);
     if (!target) return { statusCode: 200, body: "low but no Internal chat" };
     const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(last.at));
