@@ -86,6 +86,12 @@
   force = true
 
 [[redirects]]
+  from = "/stock-board"
+  to = "/.netlify/functions/stock-board"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/count-check"
   to = "/.netlify/functions/count-check"
   status = 200

@@ -88,7 +88,17 @@ async function computeExpected(branch, asOf) {
       expected.PHP = (expected.PHP || 0) + sign * amt;
       moved.PHP = (moved.PHP || 0) + sign * amt;
     }
-    return { ok: true, last, base, moved, expected };
+    // Latest BUY rate per currency (for showing stock in pesos on the stock board). Any time, not only since the count.
+    const rates = {};
+    for (const t of txs) {
+      const at = stamp(field(t, "Official Timestamp"));
+      if (!at || (asOf && at > asOf) || /void/i.test(String(field(t, "Status") || ""))) continue;
+      if (String(field(t, "Transaction Type")).trim().toUpperCase() !== "BUY") continue;
+      const cur = String(field(t, "Currency")).trim().toUpperCase(), rate = num(field(t, "Rate"));
+      if (!cur || cur === "PHP" || !(rate > 0)) continue;
+      if (!rates[cur] || at > rates[cur].at) rates[cur] = { rate, at };
+    }
+    return { ok: true, last, base, moved, expected, rates };
   } catch (e) {
     return { ok: true, expected: null, warning: e instanceof Error ? e.message : String(e) };
   }
