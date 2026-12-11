@@ -4,6 +4,7 @@
 // Schedule in netlify.toml (UTC): 12 PM, 2, 4, 6, 8 PM Manila (Alphaland opens 10 AM, closes 9 PM). Read only.
 const L = require("./send-report-live");
 const H = require("./handover");
+const O = require("./once");
 
 const esc = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function remindSvg({ teller, when }) {
@@ -24,7 +25,7 @@ function remindSvg({ teller, when }) {
   return s + `</svg>`;
 }
 
-exports.handler = async () => {
+exports.handler = async (event) => {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || !process.env.AUDIT_READER_URL || !process.env.AUDIT_READER_SECRET) return { statusCode: 200, body: "not configured" };
   const chatId = process.env.ALPHALAND_TELEGRAM_CHAT_ID, threadId = process.env.ALPHALAND_CASH_COUNT_TOPIC_ID;
@@ -35,6 +36,7 @@ exports.handler = async () => {
     const closeAt = close && close.last ? H.stamp(close.last.submittedAt) : "";
     if (!openAt) return { statusCode: 200, body: "no opening found" };
     if (closeAt && closeAt > openAt) return { statusCode: 200, body: "closed, no reminder" };
+    if (!(await O.claim(event, "wallet-remind " + O.slotKey(Date.now(), 60)))) return { statusCode: 200, body: "already sent this hour" };
     const tag = await H.tagHtml(open.last.teller);
     const text = `🔔 ${tag} <b>LottoMatik wallet check</b>\nPlease check the LottoMatik wallet balance now. If it is <b>₱4,000 or lower</b>, tell Ms. Jen right away so she can top up.`;
     const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date());

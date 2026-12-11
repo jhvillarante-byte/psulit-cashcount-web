@@ -8,6 +8,7 @@
 const C = require("./count-check");
 const H = require("./handover");
 const L = require("./send-report-live");
+const O = require("./once");
 
 const STEP_MIN = 15;
 const NIGHT_FROM = 18, DAY_FROM = 9;   // Manila hours: night alert from 6 PM until 9 AM
@@ -48,8 +49,13 @@ function lowSvg({ branch, php, limit, when, night }) {
   return s + `</svg>`;
 }
 
-async function checkBranch(branch, limit, token, target) {
+async function checkBranch(branch, limit, token, target, event) {
   const nowMs = Date.now();
+  // Closed and not the repeat slot: nothing to do, so skip the slow reads (keeps the run short, so Netlify does not retry it).
+  const hours = HOURS[branch];
+  const hr = manilaHour(nowMs), mi = new Date(nowMs + 8 * 3600 * 1000).getUTCMinutes();
+  const reAlert = hr === hours.re[0] && mi >= hours.re[1] && mi < hours.re[1] + STEP_MIN;
+  if (!reAlert && isClosed(hours, hr)) return `${branch} is closed`;
   const now = await C.computeExpected(branch);
   const php = now && now.expected ? Number(now.expected.PHP) : NaN;
   if (!Number.isFinite(php)) return "no data: " + (now && now.warning || "");
@@ -58,15 +64,13 @@ async function checkBranch(branch, limit, token, target) {
   const was = before && before.expected ? Number(before.expected.PHP) : NaN;
   // Night (6 PM to 9 AM Manila): buyers and suppliers are closed, so the alert says to ask for rates as soon as the shop opens.
   // At 4:00 AM (closing time) a branch that is still low gets the night alert again, for the morning team.
-  const hr = manilaHour(nowMs), mi = new Date(nowMs + 8 * 3600 * 1000).getUTCMinutes();
-  const hours = HOURS[branch];
-  const reAlert = hr === hours.re[0] && mi >= hours.re[1] && mi < hours.re[1] + STEP_MIN;
   const night = hr >= NIGHT_FROM || hr < DAY_FROM || reAlert;
   if (!reAlert && isClosed(hours, hr)) return `low (${Math.round(php)}) but ${branch} is closed`;
   // Alert only on a real drop: the reading 15 minutes ago was at or above the limit. If that reading failed, do not alert
   // (a failed read used to look like a new drop and made the alert repeat).
   if (!reAlert && !(Number.isFinite(was) && was >= limit)) return `still low (${Math.round(php)}), already alerted` + (Number.isFinite(was) ? "" : " (earlier reading failed)");
   if (!target) return "low but no Internal chat";
+  if (!(await O.claim(event, `low-php ${branch} ${O.slotKey(nowMs, STEP_MIN)}`))) return `low (${Math.round(php)}), already sent this slot`;
   const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(nowMs));
   const caption = `⚠️ <b>Low PHP — ${esc(branch)}</b>\nPHP in the Forex drawer is <b>${peso(php)}</b>, below ${pesoShort(limit)}.\n${night ? "Please ask for rates immediately upon opening of shop." : "Please contact the buyers and suppliers to bring in PHP."}`;
   let sent = false;
@@ -75,14 +79,15 @@ async function checkBranch(branch, limit, token, target) {
   return `ALERT ${sent ? "sent" : "failed"} (${Math.round(php)})`;
 }
 
-exports.handler = async () => {
+exports.handler = async (event) => {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || !process.env.AUDIT_READER_URL || !process.env.AUDIT_READER_SECRET) return { statusCode: 200, body: "not configured" };
   const limits = LIMITS(), out = {};
   const target = await H.internalTarget(token);
-  for (const branch of ["Solaire", "Alphaland"]) {
-    try { out[branch] = await checkBranch(branch, limits[branch], token, target); } catch (e) { out[branch] = "error: " + (e && e.message || e); }
-  }
+  // both branches at the same time, so the run stays short
+  await Promise.all(["Solaire", "Alphaland"].map(async (branch) => {
+    try { out[branch] = await checkBranch(branch, limits[branch], token, target, event); } catch (e) { out[branch] = "error: " + (e && e.message || e); }
+  }));
   console.log("low-php-alert", JSON.stringify(out));
   return { statusCode: 200, body: JSON.stringify(out) };
 };

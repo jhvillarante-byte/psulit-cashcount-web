@@ -5,6 +5,7 @@
 // Scheduled every 15 minutes in netlify.toml. Read only.
 const H = require("./handover");
 const L = require("./send-report-live");
+const O = require("./once");
 
 const STEP_MIN = 15;
 const LIMIT = () => Number(process.env.LM_WALLET_LIMIT) || 4000;
@@ -44,7 +45,7 @@ async function readCounts() {
   return (out.sheets["Alphaland Cash Count"] || {}).rows || [];
 }
 
-exports.handler = async () => {
+exports.handler = async (event) => {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || !process.env.AUDIT_READER_URL || !process.env.AUDIT_READER_SECRET) return { statusCode: 200, body: "not configured" };
   try {
@@ -62,6 +63,7 @@ exports.handler = async () => {
     const fresh = last.at > now - STEP_MIN * 60000 && last.at <= now + 60000;
     const verdict = { wallet: last.amt, prev: prev.amt, fresh };
     if (!(fresh && last.amt <= limit)) { console.log("wallet-alert", JSON.stringify(verdict)); return { statusCode: 200, body: JSON.stringify({ ...verdict, alert: false }) }; }
+    if (!(await O.claim(event, "wallet-alert " + last.ref))) return { statusCode: 200, body: "already sent for " + last.ref };
     const target = await H.internalTarget(token);
     if (!target) return { statusCode: 200, body: "low but no Internal chat" };
     const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(last.at));

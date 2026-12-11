@@ -3,6 +3,7 @@
 // transactions and Cash Log entries posted since (the same figure the Cash Count app checks against).
 // Runs by itself (schedule in netlify.toml). Read only; never changes the sheet. Falls back to a text message if the image fails.
 const C = require("./count-check");
+const O = require("./once");
 const H = require("./handover");
 const L = require("./send-report-live");
 
@@ -35,7 +36,7 @@ function phpSvg({ rows, when }) {
   return s + `</svg>`;
 }
 
-exports.handler = async () => {
+exports.handler = async (event) => {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || !process.env.AUDIT_READER_URL || !process.env.AUDIT_READER_SECRET) return { statusCode: 200, body: "not configured" };
   const now = new Date();
@@ -43,18 +44,20 @@ exports.handler = async () => {
   if (day === "Sat" || day === "Sun") return { statusCode: 200, body: "weekend" };
   const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(now);
 
-  const rows = [], out = {};
-  for (const branch of ["Solaire", "Alphaland"]) {
+  const out = {};
+  // both branches at the same time, so the run stays short
+  const rows = await Promise.all(["Solaire", "Alphaland"].map(async (branch) => {
     let r = null;
     try { r = await C.computeExpected(branch); } catch (e) { r = { warning: String(e && e.message || e) }; }
     const php = r && r.expected ? Number(r.expected.PHP) : NaN;
     const ok = Number.isFinite(php);
-    rows.push({ branch, php, ok });
     out[branch] = ok ? php : "unavailable: " + (r && r.warning || "no data");
-  }
+    return { branch, php, ok };
+  }));
 
   const target = await H.internalTarget(token);
   if (!target) { console.log("php-alert: PSulit Internal chat not found", JSON.stringify(out)); return { statusCode: 200, body: "no internal chat" }; }
+  if (!(await O.claim(event, "php-alert " + O.slotKey(now.getTime(), 60)))) return { statusCode: 200, body: "already sent today" };
   const caption = `💰 <b>PHP cash on hand — 1:30 PM</b>\n` + rows.map(r => `${esc(r.branch)}: <b>${r.ok ? peso(r.php) : "not available"}</b>`).join("\n") +
     `\n\nPlease contact the buyers and suppliers before 3 PM.`;
   let sent = false, how = "image";
