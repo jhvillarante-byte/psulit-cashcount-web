@@ -328,7 +328,7 @@ async function postHandoverCheck({ token, chatId, threadId, branch, text, replyT
   const moved = await H.movesBetween(branch, out.last.submittedAt, head.submittedAt).catch(() => ({}));
   const mine = rows.map(r => ({ key: r.syncKey.slice(r.syncKey.indexOf(":") + 1), category: r.category, currency: r.currency, fund: r.fundAccount, amount: r.amount, qty: r.quantityUnits }));
   // a transaction posted just before this count was submitted may have happened after the drawer was counted
-  const fit = H.countedBefore(moved, head.submittedAt, (mv) => compareWithClosing(mine, out.rows, mv));
+  const fit = H.countedBefore(moved, head.submittedAt, (mv) => compareWithClosing(mine, out.rows, mv), out.last.submittedAt);
   const diffs = fit.diffs;
   if (!diffs.length) {
     const checked = mine.filter(r => CHECKED.has(r.category) && out.rows.some(p => p.key === r.key)).length;

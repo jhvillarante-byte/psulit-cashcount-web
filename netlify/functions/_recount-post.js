@@ -12,7 +12,7 @@ async function recountState(branch, ref) {
   const closing = await L.readerRows(branch, { type: "Closing", excludeRef: ref, beforeAt: orig.last.submittedAt });
   if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return { error: "closing not found" };
   const moved0 = await H.movesBetween(branch, closing.last.submittedAt, orig.last.submittedAt).catch(() => ({}));
-  const fit = H.countedBefore(moved0, orig.last.submittedAt, (mv) => L.compareWithClosing(orig.rows, closing.rows, mv));
+  const fit = H.countedBefore(moved0, orig.last.submittedAt, (mv) => L.compareWithClosing(orig.rows, closing.rows, mv), closing.last.submittedAt);
   const moved = fit.moved;
   const still = L.compareWithClosing(mine, closing.rows, moved);
   const items = mine.map(r => {

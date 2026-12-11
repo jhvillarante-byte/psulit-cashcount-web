@@ -23,7 +23,7 @@ async function checkBranch(branch, token) {
   if (!closing || closing.ok !== true || !closing.last || !Array.isArray(closing.rows)) return "no closing";
   if (!H.isNightToMorning(open.last.shift, closing.last.shift, closing.last.submittedAt, open.last.submittedAt)) return "not night closing to morning opening";
   const moved0 = await H.movesBetween(branch, closing.last.submittedAt, open.last.submittedAt);
-  const fit = H.countedBefore(moved0, open.last.submittedAt, (mv) => L.compareWithClosing(open.rows, closing.rows, mv));
+  const fit = H.countedBefore(moved0, open.last.submittedAt, (mv) => L.compareWithClosing(open.rows, closing.rows, mv), closing.last.submittedAt);
   const diffs = fit.diffs, moved = fit.moved;
   if (!diffs.length) return "matched";
   const r = await H.sendHandoverAlert({ token, chatId, threadId, branch, teller: open.last.teller, ref, closedBy: closing.last.teller,

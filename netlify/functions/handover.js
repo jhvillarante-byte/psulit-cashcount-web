@@ -112,24 +112,51 @@ async function movesBetween(branch, fromAt, toAt) {
 // transactions posted within 60 minutes before the count are left out one by one (newest first); if that makes the Forex cash
 // match exactly, they are treated as AFTER the count. compare(moved) returns the differing lines. (Owner, Dec 4: AR 6373.)
 const COUNT_LAG_MIN = 60;
-function countedBefore(moved, toAt, compare) {
+// The other way round (owner, Dec 11: AR 674): a deal done BEFORE the closing count but posted AFTER it is already inside
+// the closing count. So when it still does not match, transactions posted within 30 minutes after the closing are also left
+// out one by one (oldest first); if that makes the Forex cash match exactly, they are treated as counted in the closing.
+const LATE_POST_MIN = 30;
+function countedBefore(moved, toAt, compare, fromAt) {
   const diffs = compare(moved);
   const isFx = (d) => !d.qty && /^[A-Z]{3}$/.test(d.label || "") && d.label === String(d.currency || "").toUpperCase();
   if (!diffs.some(isFx)) return { moved, diffs, skipped: [] };
-  const to = stamp(toAt), toMs = stampMs(to);
-  const recent = ((moved && moved._txs) || []).filter(x => Number.isFinite(stampMs(x.at)) && toMs - stampMs(x.at) <= COUNT_LAG_MIN * 60000)
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  let cand = { ...moved };
+  const all = ((moved && moved._txs) || []).filter(x => Number.isFinite(stampMs(x.at)));
   const hide = (o, txs) => { Object.defineProperty(o, "_txs", { value: txs, enumerable: false }); Object.defineProperty(o, "_log", { value: (moved && moved._log) || [], enumerable: false }); return o; };
-  const skipped = [];
-  for (const x of recent) {
-    if (x.fx) cand[x.cur] = Math.round(((cand[x.cur] || 0) - x.fx) * 100) / 100;
-    cand.PHP = Math.round(((cand.PHP || 0) - x.php) * 100) / 100;
-    skipped.push(x);
-    const d2 = compare(cand);
-    if (!d2.some(isFx)) return { moved: hide(cand, ((moved && moved._txs) || []).filter(t => !skipped.includes(t))), diffs: d2, skipped };
+  const tryList = (list, late) => {
+    let cand = { ...moved };
+    const skipped = [];
+    for (const x of list) {
+      if (x.fx) cand[x.cur] = Math.round(((cand[x.cur] || 0) - x.fx) * 100) / 100;
+      cand.PHP = Math.round(((cand.PHP || 0) - x.php) * 100) / 100;
+      skipped.push(late ? { ...x, late: true } : x);
+      const d2 = compare(cand);
+      if (!d2.some(isFx)) { const used = new Set(list.slice(0, skipped.length)); return { moved: hide(cand, all.filter(t => !used.has(t))), diffs: d2, skipped }; }
+    }
+    return null;
+  };
+  // 1) posted just before the opening count was submitted, but after the cash was counted (newest first)
+  const toMs = stampMs(stamp(toAt));
+  const before = all.filter(x => toMs - stampMs(x.at) <= COUNT_LAG_MIN * 60000).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const r1 = tryList(before, false);
+  if (r1) return r1;
+  // 2) posted just after the closing count, but the deal was done before it (oldest first)
+  if (fromAt) {
+    const fromMs = stampMs(stamp(fromAt));
+    const late = all.filter(x => stampMs(x.at) - fromMs >= 0 && stampMs(x.at) - fromMs <= LATE_POST_MIN * 60000).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const r2 = tryList(late, true);
+    if (r2) return r2;
   }
   return { moved, diffs, skipped: [] };
+}
+const skipLabel = (x) => (x.ar ? "AR " + x.ar : x.type + " " + x.cur);
+function skipText(skipped, withTime) {
+  if (!Array.isArray(skipped) || !skipped.length) return "";
+  const t = (x) => withTime ? ` (${niceTime(x.at).replace(/^.*, /, "")})` : "";
+  const late = skipped.filter(x => x.late), early = skipped.filter(x => !x.late);
+  const parts = [];
+  if (early.length) parts.push(`${early.map(x => skipLabel(x) + t(x)).join(", ")} left out: counted before it.`);
+  if (late.length) parts.push(`${late.map(x => skipLabel(x) + t(x)).join(", ")} posted late: already in the closing count.`);
+  return parts.join(" ");
 }
 
 // ---------- tags ----------
@@ -245,7 +272,7 @@ function handoverSvg({ branch, teller, closedBy, closedAt, openedAt, diffs, move
   const P = THEMES[theme || process.env.HANDOVER_THEME || "paper"] || THEMES.paper;
   const W = 1000, M = 40, rowH = 132;
   const anyMoved = diffs.some(d => d.moved);
-  const skipNote = Array.isArray(skipped) && skipped.length ? `${skipped.map(x => x.ar ? "AR " + x.ar : x.type + " " + x.cur).join(", ")} (${skipped.map(x => niceTime(x.at).replace(/^.*, /, "")).join(", ")}) left out: counted before it.` : "";
+  const skipNote = skipText(skipped, true);
   const after = afterClosingLines(diffs, moved);
   const H = 330 + (anyMoved ? 44 : 0) + (skipNote ? 36 : 0) + diffs.reduce((t, d) => t + rowH + (d.moved ? 38 : 0), 0) + (after.length ? 90 + after.length * 40 : 0) + 150;
   const flag = (c, x, y) => { try { return require("./report-image").flagSvg(c, x, y) || ""; } catch (_) { return ""; } };
@@ -368,7 +395,7 @@ function handoverOkSvg({ branch, teller, closedBy, closedAt, openedAt, moved, sk
   const P = THEMES[theme || process.env.HANDOVER_THEME || "paper"] || THEMES.paper;
   const W = 1000, M = 40;
   const after = afterClosingLines([], moved, 10, true);
-  const skipNote = Array.isArray(skipped) && skipped.length ? `${skipped.map(x => x.ar ? "AR " + x.ar : x.type + " " + x.cur).join(", ")} left out: counted before it.` : "";
+  const skipNote = skipText(skipped, false);
   const H = 330 + 60 + (skipNote ? 36 : 0) + (after.length ? 70 + after.length * 40 : 0) + 40;
   const hc = "#2E6B47";
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans">`;
