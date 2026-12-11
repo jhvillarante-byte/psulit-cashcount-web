@@ -1,6 +1,6 @@
 // LottoMatik wallet reminder (owner, Dec 10): every 2 hours while Alphaland is open, remind the teller on duty to check the
-// LottoMatik wallet and tell Ms. Jen if it is ₱4,000 or lower so she can top up. Goes to the Alphaland Cash Count topic (teller
-// tagged) and to PSulit Internal. Skipped when the branch is already closed (the last count is a Closing).
+// LottoMatik wallet and tell Ms. Jen if it is ₱4,000 or lower so she can top up. Goes to PSulit Internal only (teller tagged;
+// owner, Dec 11: not in the Alphaland Cash Count topic). Skipped when the branch is already closed (the last count is a Closing).
 // Schedule in netlify.toml (UTC): 12 PM, 2, 4, 6, 8 PM Manila (Alphaland opens 10 AM, closes 9 PM). Read only.
 const L = require("./send-report-live");
 const H = require("./handover");
@@ -28,7 +28,6 @@ function remindSvg({ teller, when }) {
 exports.handler = async (event) => {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || !process.env.AUDIT_READER_URL || !process.env.AUDIT_READER_SECRET) return { statusCode: 200, body: "not configured" };
-  const chatId = process.env.ALPHALAND_TELEGRAM_CHAT_ID, threadId = process.env.ALPHALAND_CASH_COUNT_TOPIC_ID;
   try {
     const open = await L.readerRows("Alphaland", { type: "Opening" });
     const close = await L.readerRows("Alphaland", { type: "Closing" });
@@ -45,7 +44,6 @@ exports.handler = async (event) => {
     // image with the tagged caption; plain text if the image cannot be made or sent
     const post = async (target) => (png && await H.sendPhoto(token, { ...target, caption: text, parse_mode: "HTML" }, png)) || H.sendText(token, { ...target, text, parse_mode: "HTML" });
     const sent = [];
-    if (chatId && threadId) sent.push(await post({ chat_id: chatId, message_thread_id: Number(threadId) }));
     const it = await H.internalTarget(token);
     if (it) sent.push(await post(it));
     console.log("wallet-remind", JSON.stringify(sent));
