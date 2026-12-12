@@ -81,7 +81,7 @@ async function computeExpected(branch, asOf) {
       let sign = 0;
       if (/internal transfer/i.test(cat)) sign = isForex(to) && !isForex(from) ? 1 : isForex(from) && !isForex(to) ? -1 : 0;
       else if (!isForex(from)) sign = 0;
-      else if (/inter-branch transfer in|receivable settlement|^payable$/i.test(cat)) sign = 1;   // cash comes into the drawer
+      else if (/inter-branch transfer in|receivable settlement|^payable$|^owner\s+(capital\s+contribution|additional\s+fund)$/i.test(cat)) sign = 1;   // cash comes into the drawer
       else if (/^(hive|lotto)/i.test(cat)) sign = 0;
       else sign = -1;                                                                           // expenses, transfers out, paybacks, cash lent
       if (!sign || !amt) continue;
