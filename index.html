@@ -1851,6 +1851,7 @@ async function loadBankStep() {
       state.bankWeekStart = data.weekStart || '';
       state.bankProofDone = !!data.proofDone;
       state.bankSnapshot = (data.balances||[]).map(b => `${b.name}|${b.cur}|${Number(b.amt)||0}`).join(';');
+      state.bankFromSheet = data.source === 'sheet'; // the sheet answered (even with no open accounts): don't refill closed ones from this device
       if(Array.isArray(data.balances) && data.balances.length && list.children.length === 0) {
         data.balances.forEach(e => {
           const id = `bank-${++bankCount}`;
@@ -1862,7 +1863,7 @@ async function loadBankStep() {
     }
   } catch(e) {}
   if(state.bankCanEdit === undefined) state.bankCanEdit = false;
-  if(list.children.length === 0) loadStepManual('bank'); // reader not reachable: fall back to this device's last saved balances
+  if(list.children.length === 0 && !state.bankFromSheet) loadStepManual('bank'); // reader not reachable: fall back to this device's last saved balances
   applyBankEditMode();
   renderBankProofBox();
 }
@@ -2745,7 +2746,7 @@ function resetForm() {
   state.authorizedBranches=[];
   resetRecPay();
   bankProof = [];
-  state.bankCanEdit = undefined; state.bankProofDone = false; state.bankWeekStart = '';
+  state.bankCanEdit = undefined; state.bankProofDone = false; state.bankWeekStart = ''; state.bankFromSheet = false;
   document.getElementById("bank-list").innerHTML = ""; bankCount = 0;
   document.getElementById("teller-name-display").style.display="none";
   document.getElementById("cctv-confirm").checked=false;

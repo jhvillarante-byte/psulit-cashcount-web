@@ -59,7 +59,11 @@ exports.handler = async (event) => {
     const res = await fetch(url);
     const text = await res.text();
     let out = {}; try { out = JSON.parse(text); } catch (_) {}
-    if (res.ok && out && out.ok === true && Array.isArray(out.balances)) return json(200, { ok: true, canEdit, bankBranch: branch, weekStart, proofDone: !proofIsDue(weekStart, out.lastProof), balances: out.balances, source: "sheet" });
+    if (res.ok && out && out.ok === true && Array.isArray(out.balances)) {
+      // Accounts at zero are closed (BDO was emptied Dec 2026): they drop off the count, and with no open account there is no weekly bank proof.
+      const balances = out.balances.filter(b => Math.abs(Number(b && b.amt) || 0) > 0.004);
+      return json(200, { ok: true, canEdit, bankBranch: branch, weekStart, proofDone: balances.length === 0 || !proofIsDue(weekStart, out.lastProof), balances, source: "sheet" });
+    }
     return json(200, { ok: true, canEdit, bankBranch: branch, weekStart, proofDone: false, balances: [], source: "none", warning: String((out && out.error) || "Reader did not return bank balances.") });
   } catch (error) {
     return json(200, { ok: true, canEdit, bankBranch: branch, weekStart, proofDone: false, balances: [], source: "none", warning: error instanceof Error ? error.message : String(error) });
