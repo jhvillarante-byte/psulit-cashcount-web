@@ -1,5 +1,5 @@
-// Izahar rate check (owner, Dec 16): after Solaire's MORNING opening cash count, ask the opening teller once what
-// Izahar's rate is today. Goes to PSulit Internal with the teller tagged, as an image like the LottoMatik wallet reminder.
+// Izahar rate check (owner, Dec 16): after Solaire's MORNING opening cash count, then every 2 hours while Solaire is open,
+// ask the teller on duty (whoever opened last) what Izahar's USD buying rate is. Goes to PSulit Internal with the teller tagged, as an image like the LottoMatik wallet reminder.
 // Runs every 5 minutes (netlify.toml); sends once per opening count (keyed by its reference), only in the first hour after it.
 // Read only; never changes the sheet.
 const L = require("./send-report-live");
@@ -34,12 +34,21 @@ exports.handler = async (event) => {
     const open = await L.readerRows(BRANCH, { type: "Opening" });
     if (!open || open.ok !== true || !open.last) return { statusCode: 200, body: "no opening" };
     const last = open.last, ref = String(last.reference || "");
-    if (!/morning/i.test(String(last.shift || ""))) return { statusCode: 200, body: `latest opening is ${last.shift || "?"} shift` };
     const openAt = H.stamp(last.submittedAt);
     if (!openAt || !ref) return { statusCode: 200, body: "no time/reference" };
     const minutes = Math.floor((Date.now() - H.stampMs(openAt)) / 60000);
-    if (minutes < 0 || minutes > WINDOW_MIN) return { statusCode: 200, body: `outside window (${minutes} min)` };
-    if (!(await O.claim(event, "rate-check " + ref))) return { statusCode: 200, body: "already sent for this opening" };
+    // 1) right after the MORNING opening count (once per opening)
+    let key = "";
+    if (/morning/i.test(String(last.shift || "")) && minutes >= 0 && minutes <= WINDOW_MIN) key = "rate-check " + ref;
+    // 2) then every 2 hours while Solaire is open (11 AM, 1, 3, 5, 7, 9, 11 PM, 1 AM, 3 AM), to whoever opened last
+    if (!key) {
+      const ph = new Date(Date.now() + 8 * 3600 * 1000), hr = ph.getUTCHours(), mi = ph.getUTCMinutes();
+      const repeatHour = hr % 2 === 1 && hr !== 5 && hr !== 7 && hr !== 9;   // Solaire is closed 5–9 AM; 9 AM is the opening reminder
+      if (!repeatHour || mi >= 10) return { statusCode: 200, body: "not a reminder time" };
+      if (minutes < 30) return { statusCode: 200, body: "opening reminder was just sent" };
+      key = "rate-check " + O.slotKey(Date.now(), 60);
+    }
+    if (!(await O.claim(event, key))) return { statusCode: 200, body: "already sent" };
     const tag = await H.tagHtml(last.teller);
     const text = `🔔 ${tag} <b>Izahar rate check</b>\nWhat is Izahar's rate today? Please check Izahar's <b>USD buying rate</b> and reply here.`;
     const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date());
