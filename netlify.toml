@@ -121,3 +121,7 @@
 
 [functions."wallet-remind"]
   schedule = "0 4,6,8,10,12 * * *"
+
+# Izahar rate check: every 5 minutes; asks the Solaire morning opening teller once per opening (PSulit Internal, tagged)
+[functions."rate-check-remind"]
+  schedule = "*/5 * * * *"
