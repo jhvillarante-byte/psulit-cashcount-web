@@ -609,11 +609,17 @@ function select(field, val, btn) {
   if(field==="branch") { buildCCTV(); refreshScratchByBranch(); }
 }
 
+// The Bank step is hidden while PSulit has no open bank account (BDO closed Dec 2026). Set to true to bring it back.
+const BANK_STEP_ON = false;
+let curStepN = 1;
 function goTo(n) {
   try { refreshHiveFundCards(); } catch(e) {}
+  if(n===6 && !BANK_STEP_ON) n = curStepN === 7 ? 4 : 7; // skip Bank: forward from Cash Count goes to Rec/Pay, back from Rec/Pay goes to Cash Count
+  curStepN = n;
   document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));
   document.getElementById("step-"+n).classList.add("active");
-  const visibleSteps = [1,3,4,6,7,5];
+  const visibleSteps = BANK_STEP_ON ? [1,3,4,6,7,5] : [1,3,4,7,5];
+  { const bi = document.getElementById('dot-6'); if(bi && bi.parentElement) bi.parentElement.style.display = BANK_STEP_ON ? '' : 'none'; }
   visibleSteps.forEach((stepNum, idx) => {
     const dot = document.getElementById("dot-"+stepNum);
     const lbl = document.getElementById("lbl-"+stepNum);
