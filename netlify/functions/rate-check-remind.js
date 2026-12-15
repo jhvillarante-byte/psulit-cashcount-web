@@ -22,7 +22,7 @@ function rateSvg({ teller, when }) {
   s += `<text x="${M + 48}" y="${M + 126}" font-size="42" font-weight="bold" fill="#FFFFFF">IZAHAR RATE CHECK</text>`;
   s += `<text x="${W / 2}" y="270" font-size="34" text-anchor="middle" fill="#1F2A24">${esc(teller)}, what is Izahar's rate today?</text>`;
   s += `<rect x="${M + 30}" y="320" width="${W - 2 * M - 60}" height="150" rx="14" fill="#F3FAF6" stroke="#0E6B42" stroke-width="2"/>`;
-  s += `<text x="${W / 2}" y="378" font-size="30" font-weight="bold" text-anchor="middle" fill="#0E3B25">Check Izahar's USD buying and selling rate</text>`;
+  s += `<text x="${W / 2}" y="378" font-size="30" font-weight="bold" text-anchor="middle" fill="#0E3B25">Check Izahar's USD buying rate</text>`;
   s += `<text x="${W / 2}" y="426" font-size="30" font-weight="bold" text-anchor="middle" fill="#0E3B25">and reply here.</text>`;
   return s + `</svg>`;
 }
@@ -41,7 +41,7 @@ exports.handler = async (event) => {
     if (minutes < 0 || minutes > WINDOW_MIN) return { statusCode: 200, body: `outside window (${minutes} min)` };
     if (!(await O.claim(event, "rate-check " + ref))) return { statusCode: 200, body: "already sent for this opening" };
     const tag = await H.tagHtml(last.teller);
-    const text = `🔔 ${tag} <b>Izahar rate check</b>\nWhat is Izahar's rate today? Please check Izahar's <b>USD buying and selling rate</b> and reply here.`;
+    const text = `🔔 ${tag} <b>Izahar rate check</b>\nWhat is Izahar's rate today? Please check Izahar's <b>USD buying rate</b> and reply here.`;
     const when = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date());
     let png = null;
     try { png = H.renderPng(null, rateSvg({ teller: last.teller || "Teller", when })); } catch (_) { png = null; }
