@@ -25,4 +25,12 @@ async function claim(event, key) {
     return true;
   }
 }
-module.exports = { claim, slotKey };
+// true = already claimed (look only, does not claim).
+async function seen(event, key) {
+  if (!blobs) return false;
+  try {
+    if (event && typeof blobs.connectLambda === "function") blobs.connectLambda(event);
+    return !!(await blobs.getStore("alert-once").get(key));
+  } catch (_) { return false; }
+}
+module.exports = { claim, slotKey, seen };
