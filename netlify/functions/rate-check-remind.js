@@ -56,6 +56,11 @@ exports.handler = async (event) => {
         if (!morningOpen && firstMove && firstMove.teller) teller = firstMove.teller;
       }
     }
+    // One-off: Ms. Jen asked to send it right away on Dec 16 (before any movement). Counts as that day's first reminder.
+    if (!key && today === "2026-12-16" && hr === 9 && !(await O.seen(event, "rate-check day " + today))) {
+      key = "rate-check day " + today;
+      if (!(last && openAt.slice(0, 10) === today)) teller = "Solaire teller on duty";
+    }
     // 2) Then every 2 hours while Solaire is open (11 AM, 1, 3, 5, 7, 9, 11 PM, 1 AM, 3 AM), to whoever opened last
     if (!key) {
       const repeatHour = hr % 2 === 1 && hr !== 5 && hr !== 7 && hr !== 9;   // Solaire is closed 5–9 AM
