@@ -12,7 +12,7 @@ exports.handler = async (event) => {
   const branch = String(body.branch || "").trim();
   if (!["Solaire", "Alphaland"].includes(branch)) return json(400, { ok: false, error: "Choose Solaire or Alphaland." });
   if (Array.isArray(who.branches) && who.branches.length && !who.branches.includes(branch)) return json(403, { ok: false, error: "You can only view your own branch." });
-  const r = await C.computeExpected(branch);
+  const r = await C.computeExpected(branch, null, { dayStart: true });
   if (!r || !r.expected) return json(200, { ok: false, error: (r && r.warning) || "Could not read the stock right now. Tap Refresh." });
   const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
   const items = Object.entries(r.expected)

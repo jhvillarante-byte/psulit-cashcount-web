@@ -48,7 +48,7 @@ exports.handler = async (event) => {
   // both branches at the same time, so the run stays short
   const rows = await Promise.all(["Solaire", "Alphaland"].map(async (branch) => {
     let r = null;
-    try { r = await C.computeExpected(branch); } catch (e) { r = { warning: String(e && e.message || e) }; }
+    try { r = await C.computeExpected(branch, null, { dayStart: true }); } catch (e) { r = { warning: String(e && e.message || e) }; }
     const php = r && r.expected ? Number(r.expected.PHP) : NaN;
     const ok = Number.isFinite(php);
     out[branch] = ok ? php : "unavailable: " + (r && r.warning || "no data");

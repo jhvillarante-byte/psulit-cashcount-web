@@ -18,7 +18,12 @@ function stamp(v) {
 const field = (row, ...names) => { for (const n of names) if (row[n] !== undefined) return row[n]; return ""; };
 
 // Shared: expected amounts for a branch right now (last count + transactions + Cash Log since). Also used by php-alert.js.
-async function computeExpected(branch, asOf) {
+// opts.dayStart (Ms. Jen, Dec 20): start from the day's MORNING OPENING (the first Opening of the operating day, which runs
+// 5:00 AM to 5:00 AM) and add every transaction since; before that day's first opening, start from the last count of the
+// previous operating day (the night closing). Mid-day handover counts are ignored, so a count entered late cannot make
+// transactions count twice. Used by the stock page and the PHP alerts; the teller's count check still uses the latest count.
+async function computeExpected(branch, asOf, opts) {
+  const dayStart = !!(opts && opts.dayStart);
   // asOf (optional, "YYYY-MM-DD HH:MM:SS" Manila): the amounts as they stood at that moment (later counts and entries ignored)
   const readerUrl = process.env.AUDIT_READER_URL, secret = process.env.AUDIT_READER_SECRET;
   if (!readerUrl || !secret) return { ok: true, expected: null, warning: "Audit Reader not configured." };
@@ -37,6 +42,21 @@ async function computeExpected(branch, asOf) {
       if (!at || !ref) continue;
       if (asOf && at > asOf) continue;
       if (!last || at > last.at) last = { at, ref, teller: String(field(r, "Teller") || ""), type: String(field(r, "Count Type") || ""), shift: String(field(r, "Shift") || "") };
+    }
+    if (dayStart) {
+      const opDay = (st) => { const d = new Date(Date.parse(st.replace(" ", "T") + "Z") - 5 * 3600000); return d.toISOString().slice(0, 10); };
+      const nowSt = asOf || new Date(Date.now() + 8 * 3600000).toISOString().replace("T", " ").slice(0, 19);
+      const today = opDay(nowSt);
+      const seen = {};
+      for (const r of counts) {
+        const at = stamp(field(r, "Submitted At")), ref = String(field(r, "Reference") || "").trim();
+        if (!at || !ref || at > nowSt || seen[ref]) continue;
+        seen[ref] = { at, ref, teller: String(field(r, "Teller") || ""), type: String(field(r, "Count Type") || ""), shift: String(field(r, "Shift") || "") };
+      }
+      const all = Object.values(seen);
+      const firstOpen = all.filter(c => /opening/i.test(c.type) && opDay(c.at) === today).sort((a, b) => a.at < b.at ? -1 : 1)[0];
+      const prevLast = all.filter(c => opDay(c.at) < today).sort((a, b) => a.at < b.at ? 1 : -1)[0];
+      last = firstOpen || prevLast || last;
     }
     if (!last) return ({ ok: true, expected: null, warning: "No earlier count found." });
     // A handover recount adds rows to the same count (Sync Key "<ref>:RECOUNT-FOREX-PHP"). The recount replaces the first

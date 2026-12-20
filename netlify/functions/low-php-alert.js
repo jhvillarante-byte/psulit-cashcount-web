@@ -56,11 +56,11 @@ async function checkBranch(branch, limit, token, target, event) {
   const hr = manilaHour(nowMs), mi = new Date(nowMs + 8 * 3600 * 1000).getUTCMinutes();
   const reAlert = hr === hours.re[0] && mi >= hours.re[1] && mi < hours.re[1] + STEP_MIN;
   if (!reAlert && isClosed(hours, hr)) return `${branch} is closed`;
-  const now = await C.computeExpected(branch);
+  const now = await C.computeExpected(branch, null, { dayStart: true });
   const php = now && now.expected ? Number(now.expected.PHP) : NaN;
   if (!Number.isFinite(php)) return "no data: " + (now && now.warning || "");
   if (php >= limit) return `ok (${Math.round(php)})`;
-  const before = await C.computeExpected(branch, manila(nowMs - STEP_MIN * 60000));
+  const before = await C.computeExpected(branch, manila(nowMs - STEP_MIN * 60000), { dayStart: true });
   const was = before && before.expected ? Number(before.expected.PHP) : NaN;
   // Night (6 PM to 9 AM Manila): buyers and suppliers are closed, so the alert says to ask for rates as soon as the shop opens.
   // At 4:00 AM (closing time) a branch that is still low gets the night alert again, for the morning team.
