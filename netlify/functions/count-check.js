@@ -39,10 +39,15 @@ async function computeExpected(branch, asOf) {
       if (!last || at > last.at) last = { at, ref, teller: String(field(r, "Teller") || ""), type: String(field(r, "Count Type") || ""), shift: String(field(r, "Shift") || "") };
     }
     if (!last) return ({ ok: true, expected: null, warning: "No earlier count found." });
+    // A handover recount adds rows to the same count (Sync Key "<ref>:RECOUNT-FOREX-PHP"). The recount replaces the first
+    // figure for that item; it must not be added on top (Dec 20: Solaire PHP was counted twice on the stock page).
+    const lastRows = counts.filter(r => String(field(r, "Reference")).trim() === last.ref && String(field(r, "Category")).trim() === "Forex Cash");
+    const itemKey = (r) => String(field(r, "Sync Key") || "").split(":").slice(1).join(":").replace(/^RECOUNT-/i, "").toUpperCase();
+    const recounted = new Set(lastRows.filter(r => /:RECOUNT-/i.test(String(field(r, "Sync Key") || ""))).map(itemKey));
     const base = {};
-    for (const r of counts) {
-      if (String(field(r, "Reference")).trim() !== last.ref) continue;
-      if (String(field(r, "Category")).trim() !== "Forex Cash") continue;
+    for (const r of lastRows) {
+      const sk = String(field(r, "Sync Key") || "");
+      if (!/:RECOUNT-/i.test(sk) && recounted.has(itemKey(r))) continue;   // superseded by the recount
       const cur = String(field(r, "Currency")).trim().toUpperCase();
       if (!cur) continue;
       base[cur] = (base[cur] || 0) + num(field(r, "Amount"));
