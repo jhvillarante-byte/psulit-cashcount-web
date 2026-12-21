@@ -12,6 +12,8 @@ let blobs = null;
 try { blobs = require("@netlify/blobs"); } catch (_) { blobs = null; }
 
 const BRANCH = "Solaire";
+// "Cash Count Updates" group (ID from @RawDataBot, Dec 21).
+const DEFAULT_CHAT = "-5327463205";
 const TITLE_RE = /cash\s*count\s*update|stock\s*update/i;
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const peso = (n) => "₱" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -37,7 +39,7 @@ async function target(event, token) {
       }
     }
   } catch (_) {}
-  return null;
+  return { chat_id: DEFAULT_CHAT };
 }
 
 async function sendText(token, chat, text) {
