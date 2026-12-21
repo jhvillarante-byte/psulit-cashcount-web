@@ -125,3 +125,7 @@
 # Izahar rate check: every 5 minutes; asks the Solaire morning opening teller once per opening (PSulit Internal, tagged)
 [functions."rate-check-remind"]
   schedule = "*/5 * * * *"
+
+# Solaire currency stock to the "PSulit Cash Count Updates" group (for Jay): every 30 minutes, 1:00 PM to 11:00 PM Manila
+[functions."stock-update"]
+  schedule = "0,30 5-15 * * *"
