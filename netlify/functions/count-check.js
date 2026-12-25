@@ -99,9 +99,12 @@ async function computeExpected(branch, asOf, opts) {
       if (asOf && at > asOf) continue;
       const desc = String(field(e, "Description") || "");
       if (/^\[VOIDED/i.test(desc)) continue;
-      if (String(field(e, "Actual Currency") || "PHP").trim().toUpperCase() !== "PHP") continue;
       if (!/physical cash/i.test(String(field(e, "Asset Type") || "Physical Cash"))) continue;
-      const cat = String(field(e, "Category") || "").trim(), amt = num(field(e, "Amount PHP"));
+      // Foreign currency moved through the Cash Log (client pickup at the other branch, its "pickup done" settlement,
+      // inter-branch sends, owner collection in USD...) changes that currency's stock, not the pesos (Dec 25: the USD
+      // 2,000 Father Bendoy pickup left on Dec 23, then AR 1293 sold it; without this it came off the stock twice).
+      const fxCur = String(field(e, "Actual Currency") || "PHP").trim().toUpperCase();
+      const cat = String(field(e, "Category") || "").trim(), amt = fxCur === "PHP" ? num(field(e, "Amount PHP")) : num(field(e, "Actual Amount"));
       const from = field(e, "Fund / Drawer"), to = field(e, "Destination Fund");
       let sign = 0;
       if (/internal transfer/i.test(cat)) sign = isForex(to) && !isForex(from) ? 1 : isForex(from) && !isForex(to) ? -1 : 0;
@@ -109,9 +112,10 @@ async function computeExpected(branch, asOf, opts) {
       else if (/inter-branch transfer in|receivable settlement|^payable$|^owner\s+(capital\s+contribution|additional\s+fund)$/i.test(cat)) sign = 1;   // cash comes into the drawer
       else if (/^(hive|lotto)/i.test(cat)) sign = 0;
       else sign = -1;                                                                           // expenses, transfers out, paybacks, cash lent
+      if (fxCur !== "PHP" && /exchange/i.test(cat)) sign = 0;                                  // currency exchange: left to the audit
       if (!sign || !amt) continue;
-      expected.PHP = (expected.PHP || 0) + sign * amt;
-      moved.PHP = (moved.PHP || 0) + sign * amt;
+      expected[fxCur] = (expected[fxCur] || 0) + sign * amt;
+      moved[fxCur] = (moved[fxCur] || 0) + sign * amt;
     }
     // Latest BUY rate per currency (for showing stock in pesos on the stock board). Any time, not only since the count.
     const rates = {};
