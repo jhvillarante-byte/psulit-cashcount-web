@@ -129,3 +129,7 @@
 # Solaire currency stock to the "PSulit Cash Count Updates" group (for Jay): every 30 minutes, 10:00 AM to 11:00 PM Manila
 [functions."stock-update"]
   schedule = "0,30 2-15 * * *"
+
+# AR numbers posted to Telegram but missing from the branch Transactions sheet -> report to PSulit Internal (each AR once)
+[functions."missing-ar"]
+  schedule = "5,35 * * * *"
