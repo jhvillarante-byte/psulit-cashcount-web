@@ -126,7 +126,7 @@ exports.handler = async (event) => {
   const mnl = new Date(now.getTime() + 8 * 3600000);
   const mins = mnl.getUTCHours() * 60 + mnl.getUTCMinutes();
   const force = !!(event && event.queryStringParameters && event.queryStringParameters.test === "1");
-  if (!force && (mins < 13 * 60 - 2 || mins > 23 * 60 + 10)) return { statusCode: 200, body: "outside 1 PM to 11 PM" };
+  if (!force && (mins < 10 * 60 - 2 || mins > 23 * 60 + 10)) return { statusCode: 200, body: "outside 10 AM to 11 PM" };
 
   const chat = await target(event, token);
   if (!chat) { console.log("stock-update: group not found yet"); return { statusCode: 200, body: "group not found" }; }
