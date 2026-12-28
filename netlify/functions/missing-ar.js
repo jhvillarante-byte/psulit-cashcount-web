@@ -1,8 +1,8 @@
 // Missing AR check (Dec 29): a transaction can reach Telegram but never reach the branch Transactions sheet
 // (Dec 28: 14 Solaire ARs, ₱236K, found only by the audit the next morning). Every 30 minutes this reads the
 // Transactions sheet of each branch (the same reader the audit uses), looks for AR numbers that were skipped between
-// two posted ARs, and sends Ms. Jen a report in the PSulit Internal group: which AR, which teller, between which times,
-// so the Telegram post can be found and the row added by hand. Each missing AR is reported once.
+// two posted ARs, and tags the teller in the PSulit Internal group asking for the details (one message per AR),
+// so the row can be added by hand. Each missing AR is reported once. Runs every 10 minutes.
 // An AR counts as missing only when a later AR has been in the sheet for 10+ minutes (time for a slow sync to land).
 const O = require("./once");
 const H = require("./handover");
@@ -66,15 +66,21 @@ exports.handler = async (event) => {
       fresh.push(m);
     }
     report[branch] = fresh.map(m => m.ar);
-    if (!fresh.length) continue;
-    const lines = fresh.map(m => `• <b>AR ${String(m.ar).padStart(7, "0")}</b> — between AR ${m.prev.ar} (${esc(m.prev.teller)}, ${esc(niceAt(m.prev.at))}) and AR ${m.next.ar} (${esc(m.next.teller)}, ${esc(niceAt(m.next.at))})`);
-    blocks.push(`<b>${branch.toUpperCase()}</b> — ${fresh.length} AR${fresh.length > 1 ? "s" : ""} not in the ${branch} Transactions sheet:\n` + lines.join("\n"));
+    for (const m of fresh) blocks.push({ branch, m });
   }
   if (!blocks.length) return { statusCode: 200, body: JSON.stringify({ sent: false, report }) };
-  const text = `🛑 <b>POSTED TO TELEGRAM BUT NOT IN THE SHEET</b>\n\n` + blocks.join("\n\n") +
-    `\n\nThe details (client, amount, rate) are in each AR's post in the Forex Transaction topic. Add the rows to the Transactions sheet by hand (or forward the posts to Claude). If an AR number was voided or skipped on purpose, ignore it.\nUntil they are added, the audit and the stock page will be off.`;
+  // One message per missing AR in PSulit Internal, tagging the teller who posted it (the teller of the ARs before and
+  // after it; both are tagged when the shift changed in between), asking for the details so the row can be added by hand.
   const target = await H.internalTarget(token);
-  const sent = target ? await H.sendText(token, { ...target, text, parse_mode: "HTML", disable_web_page_preview: true }) : false;
+  let sent = 0;
+  for (const { branch, m } of blocks) {
+    const names = [...new Set([m.prev.teller, m.next.teller].filter(Boolean))];
+    const tags = (await Promise.all(names.map(n => H.tagHtml(n)))).join(" or ") || "<b>Teller</b>";
+    const text = `⚠️ ${tags} — <b>AR ${String(m.ar).padStart(7, "0")}</b> (${branch}) is <b>not posted in the live ledger</b>.\n` +
+      `Please send here the details of the transaction: client name, BUY or SELL, currency, amount, rate and total ₱.\n` +
+      `<i>Posted between AR ${m.prev.ar} (${esc(niceAt(m.prev.at))}) and AR ${m.next.ar} (${esc(niceAt(m.next.at))}). If this AR number was voided or skipped, reply "void".</i>`;
+    if (target && await H.sendText(token, { ...target, text, parse_mode: "HTML", disable_web_page_preview: true })) sent++;
+  }
   console.log("missing-ar", JSON.stringify({ sent, report }));
   return { statusCode: 200, body: JSON.stringify({ sent, report }) };
 };

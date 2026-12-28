@@ -130,6 +130,6 @@
 [functions."stock-update"]
   schedule = "0,30 2-15 * * *"
 
-# AR numbers posted to Telegram but missing from the branch Transactions sheet -> report to PSulit Internal (each AR once)
+# AR numbers posted to Telegram but missing from the branch Transactions sheet -> tag the teller in PSulit Internal (each AR once)
 [functions."missing-ar"]
-  schedule = "5,35 * * * *"
+  schedule = "*/10 * * * *"
