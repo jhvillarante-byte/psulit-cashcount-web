@@ -24,7 +24,7 @@ exports.handler = async (event) => {
   if (!target) return { statusCode: 500, body: "Internal group not found" };
   let png = null;
   try { png = H.renderPng(null, cardSvg(card)); } catch (e) { console.log("internal-alert image failed:", e && e.message); }
-  const caption = H.escHtml(String(a.caption || "").slice(0, 1000));
+  const caption = String(a.caption || "").slice(0, 1000);
   const sent = (png && await H.sendPhoto(token, { ...target, caption }, png)) || await H.sendText(token, { ...target, text: String(a.fallbackText || a.caption || "").slice(0, 4000) });
   return { statusCode: 200, body: sent ? "sent" : "failed" };
 };
