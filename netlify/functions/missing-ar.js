@@ -82,6 +82,14 @@ exports.handler = async (event) => {
     let missing = [];
     try { missing = await findMissing(branch, now); } catch (e) { report[branch] = "error: " + (e && e.message); continue; }
     const fresh = [];
+    // approved void requests (transaction app): those ARs were deleted on purpose, not lost
+    let voided = new Set();
+    try {
+      const vr = await fetch(`https://psulit-transactions.netlify.app/api/void/approved?branch=${String(branch).toLowerCase()}`, { signal: AbortSignal.timeout(10000) });
+      const vd = await vr.json();
+      if (vd && vd.ok) voided = new Set((vd.approved || []).map(v => Number(v.arNumber)));
+    } catch (e) { console.log("void list failed:", e && e.message); }
+    missing = missing.filter(m => !voided.has(Number(m.ar)));
     for (const m of missing) {
       const key = `missing-ar ${branch} ${m.ar}`;
       if (test ? await O.seen(event, key) : !(await O.claim(event, key))) continue;   // each AR is reported once
