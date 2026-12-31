@@ -435,7 +435,7 @@ exports.handler = async (event) => {
       } catch (error) {
         imageError = error instanceof Error ? error.message : String(error);
         const wait = /retry after (\d+)/i.exec(imageError);
-        if (attempt < 3) await new Promise(r => setTimeout(r, wait ? Math.min(Number(wait[1]) * 1000, 8000) : 1500 * attempt));
+        if (attempt < 3) await new Promise(r => setTimeout(r, wait ? Math.min(Number(wait[1]) * 1000, 3000) : 1000));
       }
     }
     if (!telegramMessageId) {
