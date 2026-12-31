@@ -427,13 +427,22 @@ exports.handler = async (event) => {
     let delivery = "image";
     let imageError = "";
 
-    try {
-      telegramMessageId = await sendCashCountPhoto({ token, chatId, threadId, message: fullText });
-    } catch (error) {
-      imageError = error instanceof Error ? error.message : String(error);
+    // The image is tried up to 3 times (a Telegram hiccup or rate limit should not turn the report into plain text);
+    // only after that does the report go out as text.
+    for (let attempt = 1; attempt <= 3 && !telegramMessageId; attempt++) {
+      try {
+        telegramMessageId = await sendCashCountPhoto({ token, chatId, threadId, message: fullText });
+      } catch (error) {
+        imageError = error instanceof Error ? error.message : String(error);
+        const wait = /retry after (\d+)/i.exec(imageError);
+        if (attempt < 3) await new Promise(r => setTimeout(r, wait ? Math.min(Number(wait[1]) * 1000, 8000) : 1500 * attempt));
+      }
+    }
+    if (!telegramMessageId) {
+      console.log("Cash Count image failed 3 times, sending text:", imageError);
       delivery = "text_fallback";
       telegramMessageId = await sendTextFallback({ token, chatId, threadId, text: fullText });
-    }
+    } else imageError = "";
 
     const sheetSync = await sheetSyncPromise;
     const handover = await postHandoverCheck({ token, chatId, threadId, branch, text: fullText, replyTo: telegramMessageId })
