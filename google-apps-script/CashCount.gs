@@ -30,6 +30,7 @@ function doPost(e) {
     if (!expectedSecret) return output_({ ok: false, error: 'CASH_COUNT_WEBHOOK_SECRET is not configured.' });
     if (!payload.secret || payload.secret !== expectedSecret) return output_({ ok: false, error: 'Unauthorized.' });
     if (payload.eventType === 'OPEN_RECEIVABLES') return openReceivablesResponse_(payload);
+    if (payload.eventType === 'TX_VOID' || payload.eventType === 'TX_REPOST') return output_(txSheetEvent_(payload));   // TxSheet.gs (Jan 2, 2027)
     if (payload.eventType !== 'CASH_COUNT_SYNC') return output_({ ok: false, error: 'Unsupported event type.' });
     if (payload.spreadsheetId && payload.spreadsheetId !== CASH_COUNT_SPREADSHEET_ID) {
       return output_({ ok: false, error: 'Wrong spreadsheet.' });
