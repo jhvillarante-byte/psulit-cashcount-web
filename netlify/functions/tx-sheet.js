@@ -1,7 +1,7 @@
 // Jan 2, 2027 (Ms. Jen): marks voided transactions and adds re-posted ARs in the live "<Branch> Transactions" tab.
 // The transaction app only sends {id}; the job itself is read back from the transaction app with that random id,
-// so only jobs the transaction app really made are run, each one once. The sheet work is done by TxSheet.gs
-// (same Apps Script web app as the cash count bridge).
+// so only jobs the transaction app really made are run, each one once. The sheet work is done by the standalone
+// Apps Script "PSulit Transaction Sheet Fixer" (TX_SHEET_WEBHOOK_URL / TX_SHEET_SECRET).
 const O = require("./once");
 const TX_APP = process.env.TX_APP_URL || "https://psulit-transactions.netlify.app";
 const SPREADSHEET_ID = "1_msQClr0yfx_jTKeEfop6lnfNvBPd-sNNMkgLnBgsrU";
@@ -17,9 +17,10 @@ exports.handler = async (event) => {
   const job = d.job;
   if (!["TX_VOID", "TX_REPOST"].includes(job.eventType)) return { statusCode: 400, body: "bad job" };
   if (!(await O.claim(event, `tx-sheet ${id}`))) return { statusCode: 200, body: JSON.stringify({ ok: true, already: true }) };
-  const url = process.env.CASH_COUNT_SHEET_WEBHOOK_URL;
-  const secrets = [...new Set([process.env.CASH_COUNT_SHEET_WEBHOOK_SECRET, process.env.CASH_COUNT_WEBHOOK_SECRET].filter(Boolean))];
-  if (!url || !secrets.length) return { statusCode: 500, body: JSON.stringify({ ok: false, error: "sheet bridge not configured" }) };
+  // its own Apps Script web app ("PSulit Transaction Sheet Fixer"), separate from the cash count bridge
+  const url = process.env.TX_SHEET_WEBHOOK_URL;
+  const secrets = [process.env.TX_SHEET_SECRET].filter(Boolean);
+  if (!url || !secrets.length) return { statusCode: 500, body: JSON.stringify({ ok: false, error: "TX_SHEET_WEBHOOK_URL / TX_SHEET_SECRET not set in Netlify" }) };
   let last = "failed";
   for (const secret of secrets) {
     try {

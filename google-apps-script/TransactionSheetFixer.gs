@@ -1,13 +1,34 @@
 /**
- * TxSheet.gs — Jan 2, 2027 (Ms. Jen). Add this as a NEW file in the same Apps Script project as CashCount.gs.
+ * PSulit Transaction Sheet Fixer — Jan 2, 2027 (Ms. Jen)
+ * A NEW standalone Apps Script project (do not add it to "Transaction Live").
+ *   - When Ms. Jen approves a void: the AR's row is marked Voided (crossed out), never deleted.
+ *   - When an AR is posted again: the new post is added next to the old row instead of being skipped.
+ * Called only by the Cash Count app (Netlify function tx-sheet).
  *
- * Two jobs on the "<Branch> Transactions" tabs, sent by the Cash Count app (which gets them from the transaction app):
- *   TX_VOID   — Ms. Jen approved a void: the AR's row(s) stay in the sheet and are marked Voided (Status / Voided By /
- *               Voided At). The sheet's red line-through format then shows them crossed out.
- *   TX_REPOST — the same AR was posted again (a corrected post, or a voided AR number used again): the new post is ADDED
- *               next to the old one with its own Sync Key, instead of being skipped because the old key is already there.
- * Nothing is ever deleted.
+ * Setup:
+ *  1. script.google.com -> New project -> name it "PSulit Transaction Sheet Fixer" -> paste all of this into Code.gs -> Save.
+ *  2. Project Settings (gear) -> Script properties -> Add: TX_SHEET_SECRET = a long random phrase you make up.
+ *  3. Deploy -> New deployment -> type Web app -> Execute as: Me -> Who has access: Anyone -> Deploy -> allow access -> copy the Web app URL.
+ *  4. Netlify -> psulit-cashcount -> Environment variables -> add TX_SHEET_WEBHOOK_URL (the URL) and TX_SHEET_SECRET (the same phrase).
+ *     Then Deploys -> Trigger deploy -> Deploy site.
  */
+const CASH_COUNT_SPREADSHEET_ID = '1_msQClr0yfx_jTKeEfop6lnfNvBPd-sNNMkgLnBgsrU';
+
+function doPost(e) {
+  try {
+    const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const secret = PropertiesService.getScriptProperties().getProperty('TX_SHEET_SECRET');
+    if (!secret) return output_({ ok: false, error: 'TX_SHEET_SECRET is not set.' });
+    if (payload.secret !== secret) return output_({ ok: false, error: 'Unauthorized.' });
+    if (payload.spreadsheetId !== CASH_COUNT_SPREADSHEET_ID) return output_({ ok: false, error: 'Spreadsheet not allowed.' });
+    if (payload.eventType !== 'TX_VOID' && payload.eventType !== 'TX_REPOST') return output_({ ok: false, error: 'Unsupported event type.' });
+    return output_(txSheetEvent_(payload));
+  } catch (err) {
+    return output_({ ok: false, error: String(err && err.message ? err.message : err).slice(0, 300) });
+  }
+}
+function output_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+
 function txSheetEvent_(payload) {
   const branch = String(payload.branch || '').trim();
   if (branch !== 'Alphaland' && branch !== 'Solaire') return { ok: false, error: 'Unknown branch.' };
